@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Set — lobby {{ game.id }}{% endblock %}
+{% block content %}
+
+<div class="lobby-page">
+  <h1 class="site-title">Set</h1>
+  <div class="card lobby-card">
+    <h2>Waiting for players</h2>
+    <p class="game-code-label">Share this code:</p>
+    <div class="game-code">{{ game.id }}</div>
+
+    <h3>Players</h3>
+    <ul id="player-list" class="player-list">
+      {% for p in game.players %}
+      <li>{{ p.name }}{% if p.id == game.host %} <span class="tag">host</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+
+    <p class="hint">
+      {{ 3 ** game.dims }} cards ({{ game.dims }} attributes), {{ game.start_cards }} dealt,
+      {{ game.claim_seconds }}s to pick a set{% if game.penalty %}, a point off for a miss{% endif %}.
+      Players can also join after the game starts.
+    </p>
+
+    {% if is_host %}
+    <form method="post" action="{{ prefix }}/games/{{ game.id }}/start">
+      <input type="hidden" name="pid" value="{{ player.id }}">
+      <button type="submit" class="btn-primary">Start Game</button>
+    </form>
+    {% else %}
+    <p class="waiting-msg">Waiting for <strong>{{ game.players[0].name }}</strong> to start the game…</p>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+  const gameId = {{ game.id | tojson }};
+  const playerId = {{ player.id }};
+  const pfx = {{ prefix | tojson }};
+  const hostId = {{ game.host }};
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  }
+
+  function update(state) {
+    if (state.status !== 'waiting') {
+      window.location.href = `${pfx}/game/${gameId}?pid=${playerId}`;
+      return;
+    }
+    document.getElementById('player-list').innerHTML = state.players.map(p =>
+      `<li>${escapeHtml(p.name)}${p.id === hostId ? ' <span class="tag">host</span>' : ''}</li>`
+    ).join('');
+  }
+
+  // Polling fallback, set up before the socket so a socket that cannot
+  // connect does not stop it.
+  setInterval(async () => {
+    try {
+      const r = await fetch(`${pfx}/api/game/${gameId}/state?pid=${playerId}`);
+      update(await r.json());
+    } catch {}
+  }, 4000);
+
+  try {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${pfx}/ws/${gameId}/${playerId}`);
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      if (data.type === 'state') update(data.state);
+    };
+  } catch (e) { console.warn('WebSocket unavailable', e); }
+</script>
+
+{% endblock %}

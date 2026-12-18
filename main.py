@@ -1,0 +1,544 @@
+"""Online Set, in the classic four attributes or with a fifth (orientation).
+
+All of a game's state lives in one dict, held in memory and saved as JSON to
+SQLite after every change, so a restart picks games up where they were.
+"""
+
+import asyncio
+import json
+import random
+import sqlite3
+import string
+import time
+import uuid
+from contextlib import contextmanager
+from itertools import combinations
+
+from fastapi import FastAPI, Form, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
+
+PREFIX = "/set"
+
+app = FastAPI()
+templates = Jinja2Templates(directory="templates")
+templates.env.globals["prefix"] = PREFIX
+app.mount(f"{PREFIX}/static", StaticFiles(directory="static"), name="static")
+
+DB_PATH = "set_game.db"
+
+# A player counts as present (for the "no sets" vote) with an open WebSocket,
+# or if their page polled within this many seconds.
+PRESENCE_SECONDS = 12
+
+DEFAULT_START_CARDS = {4: 12, 5: 18}
+
+
+def log(msg: str):
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+# ── Set logic ──────────────────────────────────────────────────────────────────
+# A card is an integer 0 .. 3**dims - 1; its base-3 digits are its attributes,
+# in the order number, color, shading, shape, orientation.
+
+def digits(card: int, dims: int) -> list[int]:
+    return [(card // 3**k) % 3 for k in range(dims)]
+
+
+def is_set(cards: list[int], dims: int) -> bool:
+    if len(cards) != 3 or len(set(cards)) != 3:
+        return False
+    ds = [digits(c, dims) for c in cards]
+    return all(sum(d[k] for d in ds) % 3 == 0 for k in range(dims))
+
+
+def third_card(a: int, b: int, dims: int) -> int:
+    da, db = digits(a, dims), digits(b, dims)
+    return sum(((-(x + y)) % 3) * 3**k for k, (x, y) in enumerate(zip(da, db)))
+
+
+def find_set(board: list[int], dims: int) -> list[int] | None:
+    on_board = set(board)
+    for a, b in combinations(board, 2):
+        c = third_card(a, b, dims)
+        if c in on_board:
+            return [a, b, c]
+    return None
+
+
+# ── Storage ────────────────────────────────────────────────────────────────────
+
+@contextmanager
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init_db():
+    with get_db() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS games (
+                id TEXT PRIMARY KEY,
+                state TEXT NOT NULL,
+                updated REAL NOT NULL
+            )
+        """)
+
+
+games: dict[str, dict] = {}
+
+
+def save(game: dict):
+    game["version"] += 1
+    with get_db() as db:
+        db.execute(
+            "INSERT OR REPLACE INTO games (id, state, updated) VALUES (?, ?, ?)",
+            (game["id"], json.dumps(game), time.time()),
+        )
+
+
+def load(game_id: str) -> dict | None:
+    game_id = game_id.strip().upper()
+    if game_id in games:
+        return games[game_id]
+    with get_db() as db:
+        row = db.execute("SELECT state FROM games WHERE id = ?", (game_id,)).fetchone()
+    if not row:
+        return None
+    games[game_id] = json.loads(row[0])
+    return games[game_id]
+
+
+def require_game(game_id: str) -> dict:
+    game = load(game_id)
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+    return game
+
+
+def make_code(length=5) -> str:
+    while True:
+        code = "".join(random.choices(string.ascii_uppercase, k=length))
+        if not load(code):
+            return code
+
+
+def find_player(game: dict, pid: int) -> dict:
+    for p in game["players"]:
+        if p["id"] == pid:
+            return p
+    raise HTTPException(status_code=404, detail="Player not found")
+
+
+# ── Connections ────────────────────────────────────────────────────────────────
+
+connections: dict[str, dict[int, WebSocket]] = {}
+last_seen: dict[str, dict[int, float]] = {}
+background_tasks: set[asyncio.Task] = set()
+
+
+def touch(game_id: str, pid: int):
+    last_seen.setdefault(game_id, {})[pid] = time.time()
+
+
+def present_pids(game: dict) -> set[int]:
+    now = time.time()
+    ws = connections.get(game["id"], {})
+    seen = last_seen.get(game["id"], {})
+    pids = {p["id"] for p in game["players"]
+            if p["id"] in ws or now - seen.get(p["id"], 0) < PRESENCE_SECONDS}
+    return pids or {p["id"] for p in game["players"]}
+
+
+def public_state(game: dict) -> dict:
+    present = present_pids(game)
+    claim = game["claim"]
+    return {
+        "id": game["id"],
+        "status": game["status"],
+        "dims": game["dims"],
+        "start_cards": game["start_cards"],
+        "claim_seconds": game["claim_seconds"],
+        "penalty": game["penalty"],
+        "host": game["host"],
+        "board": game["board"],
+        "deck_count": len(game["deck"]),
+        "players": [
+            {
+                "id": p["id"],
+                "name": p["name"],
+                "sets": p["sets"],
+                "penalties": p["penalties"],
+                "score": p["sets"] - p["penalties"],
+                "present": p["id"] in present,
+                "no_sets": p["id"] in game["no_sets"],
+            }
+            for p in game["players"]
+        ],
+        "claim": None if not claim else {
+            "pid": claim["pid"],
+            "deadline": claim["deadline"],
+            "selected": claim["selected"],
+        },
+        "no_sets": game["no_sets"],
+        "voters_needed": len(present),
+        "event": game["event"],
+        "version": game["version"],
+        "server_time": time.time(),
+    }
+
+
+async def broadcast(game: dict):
+    message = {"type": "state", "state": public_state(game)}
+    dead = []
+    for pid, ws in list(connections.get(game["id"], {}).items()):
+        try:
+            await ws.send_json(message)
+        except Exception:
+            dead.append(pid)
+    for pid in dead:
+        connections.get(game["id"], {}).pop(pid, None)
+
+
+# ── Game actions (synchronous: no awaits, so no interleaving) ──────────────────
+
+def set_event(game: dict, kind: str, text: str, pid: int | None = None,
+              cards: list[int] | None = None):
+    game["event"] = {
+        "seq": (game["event"] or {}).get("seq", 0) + 1,
+        "kind": kind,
+        "text": text,
+        "pid": pid,
+        "cards": cards or [],
+        "at": time.time(),
+    }
+
+
+def board_changed(game: dict):
+    """Clear the votes and end the game if the deck is out and no set is left."""
+    game["no_sets"] = []
+    if not game["deck"] and not find_set(game["board"], game["dims"]):
+        game["status"] = "complete"
+        game["claim"] = None
+        log(f"game={game['id']} complete")
+
+
+def deal(game: dict):
+    game["deck"] = list(range(3 ** game["dims"]))
+    random.shuffle(game["deck"])
+    n = game["start_cards"]
+    game["board"], game["deck"] = game["deck"][:n], game["deck"][n:]
+    board_changed(game)
+
+
+def collect(game: dict, cards: list[int]):
+    """Take a found set off the board, refilling it up to the starting count."""
+    board = game["board"]
+    if len(board) - 3 >= game["start_cards"]:
+        game["board"] = [c for c in board if c not in cards]
+    else:
+        new_board = []
+        for c in board:
+            if c in cards:
+                if game["deck"]:
+                    new_board.append(game["deck"].pop())
+            else:
+                new_board.append(c)
+        game["board"] = new_board
+    board_changed(game)
+
+
+def fail_claim(game: dict, kind: str, text: str, cards: list[int] | None = None):
+    player = find_player(game, game["claim"]["pid"])
+    if game["penalty"]:
+        player["penalties"] += 1
+    set_event(game, kind, text, player["id"], cards)
+    game["claim"] = None
+
+
+def expire_claim_if_due(game: dict) -> bool:
+    claim = game["claim"]
+    if claim and time.time() >= claim["deadline"]:
+        name = find_player(game, claim["pid"])["name"]
+        fail_claim(game, "timeout", f"{name} ran out of time", claim["selected"])
+        return True
+    return False
+
+
+def check_votes(game: dict) -> bool:
+    """Deal three more cards once everyone present has said there's no set."""
+    if game["status"] != "active" or game["claim"] or not game["no_sets"]:
+        return False
+    if not present_pids(game) <= set(game["no_sets"]):
+        return False
+    if game["deck"]:
+        game["board"] += [game["deck"].pop() for _ in range(min(3, len(game["deck"])))]
+        board_changed(game)
+        set_event(game, "deal", "Three more cards")
+    else:
+        # The game would have ended if no set were left, so there is one.
+        game["no_sets"] = []
+        set_event(game, "still", "The deck is empty, but there's still a set on the table")
+    return True
+
+
+async def refresh(game: dict):
+    """Resolve anything that came due on its own (a timeout, a departed voter)."""
+    if game["status"] != "active":
+        return
+    changed = expire_claim_if_due(game)
+    changed = check_votes(game) or changed
+    if changed:
+        save(game)
+        await broadcast(game)
+
+
+async def claim_timer(game_id: str, claim_id: str, seconds: float):
+    await asyncio.sleep(seconds + 0.05)
+    game = load(game_id)
+    if game and game["claim"] and game["claim"]["id"] == claim_id:
+        await refresh(game)
+
+
+# ── Pages ──────────────────────────────────────────────────────────────────────
+
+@app.on_event("startup")
+async def startup():
+    init_db()
+    log("Server started")
+
+
+@app.get(PREFIX, response_class=HTMLResponse)
+@app.get(f"{PREFIX}/", response_class=HTMLResponse)
+async def index(request: Request, error: str = ""):
+    return templates.TemplateResponse("index.html", {"request": request, "error": error})
+
+
+@app.get(f"{PREFIX}/how-to-play", response_class=HTMLResponse)
+async def how_to_play(request: Request):
+    return templates.TemplateResponse("how_to_play.html", {"request": request})
+
+
+@app.post(f"{PREFIX}/games/create")
+async def create_game(
+    name: str = Form(...),
+    dims: int = Form(5),
+    start_cards: str = Form(""),
+    claim_seconds: int = Form(15),
+    penalty: str = Form(""),
+):
+    dims = 5 if dims == 5 else 4
+    start = int(start_cards) if start_cards.strip().isdigit() else DEFAULT_START_CARDS[dims]
+    start = max(3, min(30, start - start % 3))
+    game = {
+        "id": make_code(),
+        "status": "waiting",
+        "dims": dims,
+        "start_cards": start,
+        "claim_seconds": max(5, min(60, claim_seconds)),
+        "penalty": bool(penalty),
+        "players": [{"id": 1, "name": name.strip()[:30] or "Host",
+                     "sets": 0, "penalties": 0}],
+        "host": 1,
+        "deck": [],
+        "board": [],
+        "claim": None,
+        "no_sets": [],
+        "event": None,
+        "version": 0,
+        "created": time.time(),
+    }
+    games[game["id"]] = game
+    save(game)
+    log(f"game={game['id']} created by {name!r}: {dims} attributes, {start} cards")
+    return RedirectResponse(f"{PREFIX}/lobby/{game['id']}?pid=1", status_code=303)
+
+
+@app.post(f"{PREFIX}/games/join")
+async def join_game(game_id: str = Form(...), name: str = Form(...)):
+    game = load(game_id)
+    code = game_id.strip().upper()
+    if not game:
+        return RedirectResponse(f"{PREFIX}/?error=Game+{code}+not+found", status_code=303)
+    if game["status"] == "complete":
+        return RedirectResponse(f"{PREFIX}/?error=Game+{code}+is+over", status_code=303)
+    pid = max(p["id"] for p in game["players"]) + 1
+    game["players"].append({"id": pid, "name": name.strip()[:30] or f"Player {pid}",
+                            "sets": 0, "penalties": 0})
+    save(game)
+    await broadcast(game)
+    log(f"game={game['id']} joined by {name!r} (pid={pid})")
+    page = "lobby" if game["status"] == "waiting" else "game"
+    return RedirectResponse(f"{PREFIX}/{page}/{game['id']}?pid={pid}", status_code=303)
+
+
+@app.get(f"{PREFIX}/lobby/{{game_id}}", response_class=HTMLResponse)
+async def lobby(request: Request, game_id: str, pid: int):
+    game = require_game(game_id)
+    if game["status"] != "waiting":
+        return RedirectResponse(f"{PREFIX}/game/{game['id']}?pid={pid}")
+    player = find_player(game, pid)
+    return templates.TemplateResponse("lobby.html", {
+        "request": request, "game": game, "player": player,
+        "is_host": pid == game["host"],
+    })
+
+
+@app.post(f"{PREFIX}/games/{{game_id}}/start")
+async def start_game(game_id: str, pid: int = Form(...)):
+    game = require_game(game_id)
+    if pid != game["host"]:
+        raise HTTPException(status_code=403)
+    if game["status"] == "waiting":
+        game["status"] = "active"
+        deal(game)
+        set_event(game, "start", "Game on!")
+        save(game)
+        await broadcast(game)
+        log(f"game={game['id']} started with {len(game['players'])} players")
+    return RedirectResponse(f"{PREFIX}/game/{game['id']}?pid={pid}", status_code=303)
+
+
+@app.get(f"{PREFIX}/game/{{game_id}}", response_class=HTMLResponse)
+async def game_page(request: Request, game_id: str, pid: int):
+    game = require_game(game_id)
+    if game["status"] == "waiting":
+        return RedirectResponse(f"{PREFIX}/lobby/{game['id']}?pid={pid}")
+    player = find_player(game, pid)
+    return templates.TemplateResponse("game.html", {
+        "request": request, "game": game, "player": player,
+    })
+
+
+# ── API ────────────────────────────────────────────────────────────────────────
+
+class PidBody(BaseModel):
+    pid: int
+
+
+class SelectBody(BaseModel):
+    pid: int
+    cards: list[int]
+
+
+class VoteBody(BaseModel):
+    pid: int
+    on: bool
+
+
+@app.get(f"{PREFIX}/api/game/{{game_id}}/state")
+async def get_state(game_id: str, pid: int = 0):
+    game = require_game(game_id)
+    if pid:
+        touch(game["id"], pid)
+    await refresh(game)
+    return JSONResponse(public_state(game))
+
+
+@app.post(f"{PREFIX}/api/game/{{game_id}}/claim")
+async def claim(game_id: str, body: PidBody):
+    game = require_game(game_id)
+    player = find_player(game, body.pid)
+    touch(game["id"], body.pid)
+    await refresh(game)
+    if game["status"] != "active":
+        return JSONResponse({"ok": False, "reason": "The game isn't running"})
+    if game["claim"]:
+        other = find_player(game, game["claim"]["pid"])["name"]
+        return JSONResponse({"ok": False, "reason": f"{other} called it first"})
+    seconds = game["claim_seconds"]
+    game["claim"] = {"id": uuid.uuid4().hex, "pid": body.pid,
+                     "deadline": time.time() + seconds, "selected": []}
+    set_event(game, "claim", f"{player['name']} called Set!", body.pid)
+    save(game)
+    task = asyncio.create_task(claim_timer(game["id"], game["claim"]["id"], seconds))
+    background_tasks.add(task)
+    task.add_done_callback(background_tasks.discard)
+    await broadcast(game)
+    return JSONResponse({"ok": True, "state": public_state(game)})
+
+
+@app.post(f"{PREFIX}/api/game/{{game_id}}/select")
+async def select(game_id: str, body: SelectBody):
+    game = require_game(game_id)
+    player = find_player(game, body.pid)
+    touch(game["id"], body.pid)
+    await refresh(game)
+    claim = game["claim"]
+    if not claim or claim["pid"] != body.pid:
+        return JSONResponse({"ok": False, "reason": "Your time ran out",
+                             "state": public_state(game)})
+    cards = []
+    for c in body.cards:
+        if c in game["board"] and c not in cards:
+            cards.append(c)
+    claim["selected"] = cards[:3]
+    result = "selecting"
+    if len(cards) >= 3:
+        cards = cards[:3]
+        if is_set(cards, game["dims"]):
+            player["sets"] += 1
+            game["claim"] = None
+            set_event(game, "found", f"{player['name']} found a set", body.pid, cards)
+            collect(game, cards)
+            result = "found"
+        else:
+            fail_claim(game, "fail", f"{player['name']}: not a set", cards)
+            result = "fail"
+    save(game)
+    await broadcast(game)
+    return JSONResponse({"ok": True, "result": result, "state": public_state(game)})
+
+
+@app.post(f"{PREFIX}/api/game/{{game_id}}/nosets")
+async def no_sets(game_id: str, body: VoteBody):
+    game = require_game(game_id)
+    find_player(game, body.pid)
+    touch(game["id"], body.pid)
+    await refresh(game)
+    if game["status"] == "active":
+        votes = set(game["no_sets"])
+        if body.on:
+            votes.add(body.pid)
+        else:
+            votes.discard(body.pid)
+        game["no_sets"] = sorted(votes)
+        check_votes(game)
+        save(game)
+        await broadcast(game)
+    return JSONResponse({"ok": True, "state": public_state(game)})
+
+
+# ── WebSocket (pushes only; actions go through the API) ────────────────────────
+
+@app.websocket(f"{PREFIX}/ws/{{game_id}}/{{pid}}")
+async def websocket_endpoint(ws: WebSocket, game_id: str, pid: int):
+    game = load(game_id)
+    if not game:
+        await ws.close()
+        return
+    await ws.accept()
+    connections.setdefault(game["id"], {})[pid] = ws
+    touch(game["id"], pid)
+    await broadcast(game)
+    try:
+        while True:
+            await ws.receive_text()   # keepalive pings from the page
+            touch(game["id"], pid)
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        log(f"WS error game={game['id']} pid={pid}: {e}")
+    finally:
+        if connections.get(game["id"], {}).get(pid) is ws:
+            connections[game["id"]].pop(pid, None)
+        last_seen.get(game["id"], {}).pop(pid, None)
+        await refresh(game)      # a departed player may have been the last vote
+        await broadcast(game)

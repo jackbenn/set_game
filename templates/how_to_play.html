@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}How to Play — Set{% endblock %}
+{% block content %}
+
+<div class="center-page" style="max-width:680px;">
+
+  <h1 class="site-title">How to Play</h1>
+  <p class="site-subtitle">Set, in four or five attributes</p>
+
+  <div class="card rules">
+    <p>
+      Every card has one value of each attribute: a <strong>number</strong> (one, two or
+      three symbols), a <strong>color</strong> (red, green or purple), a
+      <strong>shading</strong> (solid, striped or open) and a <strong>shape</strong> (oval,
+      diamond or squiggle). The five-attribute deck adds <strong>orientation</strong>: the
+      symbols stand upright, or are turned 60° one way or the other.
+    </p>
+    <p>
+      Three cards make a <em>set</em> when, for every attribute separately, they are all
+      the same or all different. If two cards share a value and the third doesn't, it's
+      not a set. These three differ in every attribute:
+    </p>
+    <div class="sample-cards" id="example-all"></div>
+    <p>
+      and these share number, color and orientation, and differ in shading and shape:
+    </p>
+    <div class="sample-cards" id="example-some"></div>
+    <p>
+      Any two cards have exactly one card that completes a set with them, which is a good
+      way to look: pick two cards, work out the third, and see if it's on the table.
+    </p>
+
+    <h3>Playing online</h3>
+    <ul>
+      <li>When you see a set, press <strong>SET!</strong> (or the space bar). Nobody else
+        can call while you're picking.</li>
+      <li>Click cards to select or unselect them. When you have three, they're checked at
+        once: a set is yours, and new cards are dealt. If the host turned on the penalty,
+        a wrong set or running out of time costs a point.</li>
+      <li>If you can't find a set, press <strong>No sets</strong>. Once everyone here has
+        pressed it, three more cards are dealt. Extra cards aren't replaced after the next
+        set is taken.</li>
+      <li>The game ends when the deck is empty and no set is left on the table. Score is
+        sets found minus misses.</li>
+    </ul>
+
+    <h3>Why orientation?</h3>
+    <p>
+      The fifth attribute should be as easy to see as the other four and independent of
+      them. Background colors clash with the symbol colors, and borders sit at the edge of
+      the card where nobody looks. The eye picks out tilt at a glance, it doesn't change
+      color, count, shading or shape, and the three angles are equally far apart. A line
+      looks the same turned upside down, so the cards read the same from across the table.
+    </p>
+    <p>
+      With 243 cards, a set is rarer among a few cards than in the 81-card game, so 18 are
+      dealt instead of 12. Then there is a set about as often as in the classic game.
+    </p>
+  </div>
+
+  <div style="text-align:center;">
+    <a href="{{ prefix }}/" class="btn-primary" style="width:auto; display:inline-block;">Play now</a>
+  </div>
+
+</div>
+
+<script>
+  SetCards.installDefs();
+  const show = (id, cards) => {
+    document.getElementById(id).innerHTML =
+      cards.map(c => `<div class="set-card">${SetCards.svg(c, 5)}</div>`).join('');
+  };
+  // Digits are number, color, shading, shape, orientation (base 3, least first).
+  const card = d => d.reduce((sum, v, k) => sum + v * 3 ** k, 0);
+  show('example-all', [card([0,0,0,0,0]), card([1,1,1,1,1]), card([2,2,2,2,2])]);
+  show('example-some', [card([1,2,0,0,1]), card([1,2,1,2,1]), card([1,2,2,1,1])]);
+</script>
+
+{% endblock %}

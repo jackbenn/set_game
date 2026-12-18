@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+{% block title %}Set — {{ game.id }}{% endblock %}
+{% block content %}
+
+<header class="game-header sticky">
+  <div>
+    <h1>Set <span class="header-code">{{ game.id }}</span></h1>
+    <div class="header-meta" id="meta"></div>
+  </div>
+  <div class="status" id="status" aria-live="polite"></div>
+  <div class="header-right">
+    <div class="round-label">Deck</div>
+    <div class="deck-count" id="deck-count">–</div>
+  </div>
+  <div class="claim-bar" id="claim-bar"><div class="claim-bar-fill" id="claim-bar-fill"></div></div>
+</header>
+
+<main class="game-layout">
+  <section class="table">
+    <div class="controls">
+      <button class="btn-set" id="set-btn">SET!</button>
+      <button class="btn-nosets" id="nosets-btn" aria-pressed="false">No sets</button>
+    </div>
+    <div class="board" id="board"></div>
+    <div class="game-over card" id="game-over" hidden>
+      <h2>Game over</h2>
+      <ol id="final-scores" class="final-scores"></ol>
+      <a href="{{ prefix }}/" class="btn-primary">New game</a>
+    </div>
+  </section>
+
+  <aside class="sidebar">
+    <div class="card side-card">
+      <h3>Players</h3>
+      <ul class="score-list" id="scores"></ul>
+    </div>
+    <div class="card side-card" id="last-panel" hidden>
+      <h3 id="last-title">Last set</h3>
+      <div class="mini-cards" id="last-cards"></div>
+    </div>
+    <p class="hint">Space bar calls Set. <a href="{{ prefix }}/how-to-play" target="_blank">Rules</a></p>
+  </aside>
+</main>
+
+<script>
+  const gameId = {{ game.id | tojson }};
+  const playerId = {{ player.id }};
+  const pfx = {{ prefix | tojson }};
+
+  SetCards.installDefs();
+
+  let state = null;
+  let clockOffset = 0;        // server time minus local time, in seconds
+  let mySelection = [];       // my picks while I hold the claim
+  let busy = false;           // waiting on the server after a third pick
+  let lastSeq = 0;
+  let lastCardsEvent = null;  // the latest found set or failed pick
+  let statusTimer = null;
+
+  const $ = id => document.getElementById(id);
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  }
+
+  function now() { return Date.now() / 1000 + clockOffset; }
+  function nameOf(pid) {
+    const p = state.players.find(p => p.id === pid);
+    return p ? p.name : '?';
+  }
+  function myClaim() { return state && state.claim && state.claim.pid === playerId; }
+
+  // ── Applying state from the server ────────────────────────────────────────
+
+  function apply(newState) {
+    if (!newState || (state && newState.version < state.version)) return;
+    clockOffset = newState.server_time - Date.now() / 1000;
+    const hadClaim = myClaim();
+    state = newState;
+    if (!myClaim()) { mySelection = []; busy = false; }
+    else if (!hadClaim) { mySelection = []; }
+    const ev = state.event;
+    if (ev && ev.seq !== lastSeq) {
+      const isNew = lastSeq !== 0;
+      lastSeq = ev.seq;
+      if (ev.cards.length === 3 && (ev.kind === 'found' || ev.kind === 'fail' || ev.kind === 'timeout')) {
+        lastCardsEvent = ev;
+      }
+      if (isNew || Date.now() / 1000 + clockOffset - ev.at < 5) flashStatus(ev);
+    }
+    render();
+  }
+
+  function flashStatus(ev) {
+    const el = $('status');
+    el.textContent = ev.text;
+    el.className = `status status-${ev.kind}`;
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { el.textContent = ''; el.className = 'status'; }, 4000);
+  }
+
+  // ── Rendering ─────────────────────────────────────────────────────────────
+
+  function render() {
+    if (!state) return;
+    const active = state.status === 'active';
+    const claim = state.claim;
+
+    $('meta').textContent =
+      `${3 ** state.dims} cards · ${state.dims} attributes · ${state.claim_seconds}s to pick`;
+    $('deck-count').textContent = state.deck_count;
+
+    // Board
+    const narrow = window.innerWidth < 720;
+    const n = state.board.length;
+    const cols = narrow ? 3 : Math.max(3, Math.ceil(n / 3));
+    const board = $('board');
+    board.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+    board.style.maxWidth = `${cols * 150}px`;
+    const picked = myClaim() ? mySelection : (claim ? claim.selected : []);
+    const failed = lastCardsEvent && lastCardsEvent.kind !== 'found' &&
+                   now() - lastCardsEvent.at < 2 ? lastCardsEvent.cards : [];
+    // Rebuild the cards only when something on them changed, so a poll
+    // landing mid-click doesn't swallow the click.
+    const key = JSON.stringify([state.board, picked, failed, myClaim() && !busy, state.dims]);
+    if (key !== board.dataset.key) board.innerHTML = state.board.map(c => {
+      const cls = ['set-card'];
+      if (picked.includes(c)) cls.push(myClaim() ? 'picked-mine' : 'picked-other');
+      if (failed.includes(c)) cls.push('failed');
+      if (myClaim() && !busy) cls.push('clickable');
+      return `<button class="${cls.join(' ')}" data-card="${c}" ` +
+             `title="${SetCards.describe(c, state.dims)}">${SetCards.svg(c, state.dims)}</button>`;
+    }).join('');
+    board.dataset.key = key;
+    board.hidden = state.status === 'complete';
+
+    // Controls
+    const setBtn = $('set-btn');
+    setBtn.disabled = !active || !!claim;
+    setBtn.classList.toggle('mine', myClaim());
+    if (myClaim()) setBtn.textContent = 'Pick 3 cards';
+    else if (claim) setBtn.textContent = `${nameOf(claim.pid)} is picking…`;
+    else setBtn.textContent = 'SET!';
+
+    const votedNo = state.no_sets.includes(playerId);
+    const nb = $('nosets-btn');
+    nb.disabled = !active || !!claim;
+    nb.setAttribute('aria-pressed', votedNo);
+    nb.classList.toggle('on', votedNo);
+    const votes = state.no_sets.length;
+    nb.textContent = state.voters_needed > 1
+      ? `No sets (${votes}/${state.voters_needed})`
+      : 'No sets: deal 3 more';
+
+    // Scores
+    $('scores').innerHTML = [...state.players]
+      .sort((a, b) => b.score - a.score)
+      .map(p => `<li class="${p.id === playerId ? 'me' : ''}">
+          <span class="dot ${p.present ? 'here' : ''}" title="${p.present ? 'here' : 'away'}"></span>
+          <span class="pname">${escapeHtml(p.name)}</span>
+          ${p.no_sets ? '<span class="tag">no sets</span>' : ''}
+          ${claim && claim.pid === p.id ? '<span class="tag tag-hot">picking</span>' : ''}
+          <span class="pscore" title="${p.sets} sets, ${p.penalties} misses">${p.score}</span>
+        </li>`).join('');
+
+    // Last set or miss
+    if (lastCardsEvent) {
+      $('last-panel').hidden = false;
+      $('last-title').textContent = lastCardsEvent.kind === 'found'
+        ? `${nameOf(lastCardsEvent.pid)}'s set`
+        : `${nameOf(lastCardsEvent.pid)}'s miss`;
+      $('last-cards').innerHTML = lastCardsEvent.cards.map(c =>
+        `<div class="set-card mini">${SetCards.svg(c, state.dims)}</div>`).join('');
+    }
+
+    // Game over
+    $('game-over').hidden = state.status !== 'complete';
+    if (state.status === 'complete') {
+      $('final-scores').innerHTML = [...state.players]
+        .sort((a, b) => b.score - a.score)
+        .map(p => `<li>${escapeHtml(p.name)}: <strong>${p.score}</strong>
+                   <span class="muted">(${p.sets} sets, ${p.penalties} misses)</span></li>`).join('');
+    }
+    tick();
+  }
+
+  // Countdown bar for the current claim
+  function tick() {
+    const bar = $('claim-bar'), fill = $('claim-bar-fill');
+    const claim = state && state.claim;
+    if (!claim) { bar.classList.remove('on'); return; }
+    const left = Math.max(0, claim.deadline - now());
+    bar.classList.add('on');
+    bar.classList.toggle('mine', myClaim());
+    fill.style.width = `${100 * left / state.claim_seconds}%`;
+    if (myClaim()) {
+      $('set-btn').textContent = `Pick 3 cards · ${Math.ceil(left)}s`;
+    } else {
+      $('set-btn').textContent = `${nameOf(claim.pid)} is picking… ${Math.ceil(left)}s`;
+    }
+  }
+  setInterval(tick, 100);
+
+  // ── Actions ───────────────────────────────────────────────────────────────
+
+  async function post(path, body) {
+    const r = await fetch(`${pfx}/api/game/${gameId}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return r.json();
+  }
+
+  async function callSet() {
+    if (!state || state.status !== 'active' || state.claim) return;
+    try {
+      const res = await post('claim', { pid: playerId });
+      if (res.ok) apply(res.state);
+      else flashStatus({ kind: 'fail', text: res.reason });
+    } catch (e) { console.warn(e); }
+  }
+
+  async function pick(card) {
+    if (!myClaim() || busy) return;
+    const i = mySelection.indexOf(card);
+    if (i >= 0) mySelection.splice(i, 1); else mySelection.push(card);
+    if (mySelection.length === 3) busy = true;
+    render();
+    try {
+      const res = await post('select', { pid: playerId, cards: mySelection });
+      if (!res.ok) flashStatus({ kind: 'timeout', text: res.reason });
+      if (res.state) apply(res.state);
+    } catch (e) { console.warn(e); busy = false; }
+  }
+
+  async function toggleNoSets() {
+    if (!state || state.status !== 'active' || state.claim) return;
+    const on = !state.no_sets.includes(playerId);
+    try { apply((await post('nosets', { pid: playerId, on })).state); } catch (e) { console.warn(e); }
+  }
+
+  $('set-btn').addEventListener('click', callSet);
+  $('nosets-btn').addEventListener('click', toggleNoSets);
+  $('board').addEventListener('click', e => {
+    const el = e.target.closest('[data-card]');
+    if (el) pick(Number(el.dataset.card));
+  });
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space' && !e.repeat && !['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
+      e.preventDefault();
+      callSet();
+    }
+  });
+  window.addEventListener('resize', render);
+
+  // ── Updates from the server ───────────────────────────────────────────────
+
+  async function poll() {
+    try {
+      const r = await fetch(`${pfx}/api/game/${gameId}/state?pid=${playerId}`);
+      apply(await r.json());
+    } catch {}
+  }
+  // Polling fallback, set up before the socket so a socket that cannot
+  // connect does not stop it.
+  poll();
+  setInterval(poll, 3000);
+
+  function connect() {
+    let ws;
+    try {
+      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${pfx}/ws/${gameId}/${playerId}`);
+    } catch (e) { console.warn('WebSocket unavailable', e); return; }
+    const ping = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 20000);
+    ws.onmessage = event => {
+      const data = JSON.parse(event.data);
+      if (data.type === 'state') apply(data.state);
+    };
+    ws.onclose = () => { clearInterval(ping); setTimeout(connect, 3000); };
+  }
+  connect();
+</script>
+
+{% endblock %}

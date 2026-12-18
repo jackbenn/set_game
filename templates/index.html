@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="center-page">
+  <h1 class="site-title">Set</h1>
+  <p class="site-subtitle">The card game, online, with an optional fifth attribute</p>
+
+  <div class="sample-cards" id="sample-cards"></div>
+
+  <p class="site-subtitle"><a href="{{ prefix }}/how-to-play">How to play</a></p>
+
+  {% if error %}
+  <div class="error-banner">{{ error }}</div>
+  {% endif %}
+
+  <div class="card-row">
+
+    <div class="card">
+      <h2>Create a Game</h2>
+      <form method="post" action="{{ prefix }}/games/create">
+        <label>Your name
+          <input type="text" name="name" required autofocus maxlength="30" placeholder="e.g. Alice">
+        </label>
+        <fieldset class="choice">
+          <legend>Deck</legend>
+          <label class="inline"><input type="radio" name="dims" value="5" checked>
+            5 attributes, 243 cards (adds orientation)</label>
+          <label class="inline"><input type="radio" name="dims" value="4">
+            Classic: 4 attributes, 81 cards</label>
+        </fieldset>
+        <div class="field-row">
+          <label>Cards dealt
+            <input type="number" name="start_cards" min="3" max="30" step="3"
+              placeholder="18" id="start-cards">
+          </label>
+          <label>Seconds to pick
+            <input type="number" name="claim_seconds" value="15" min="5" max="60" required>
+          </label>
+        </div>
+        <label class="inline">
+          <input type="checkbox" name="penalty" value="1" checked>
+          Lose a point for a wrong set or running out of time
+        </label>
+        <button type="submit" class="btn-primary">Create Game</button>
+      </form>
+    </div>
+
+    <div class="divider">or</div>
+
+    <div class="card">
+      <h2>Join a Game</h2>
+      <form method="post" action="{{ prefix }}/games/join">
+        <label>Game code
+          <input type="text" name="game_id" required placeholder="e.g. ABCDE"
+            style="text-transform:uppercase" maxlength="6" autocomplete="off">
+        </label>
+        <label>Your name
+          <input type="text" name="name" required maxlength="30" placeholder="e.g. Bob">
+        </label>
+        <button type="submit" class="btn-secondary">Join Game</button>
+      </form>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  SetCards.installDefs();
+  // Three cards that make a set differing in all five attributes.
+  document.getElementById('sample-cards').innerHTML =
+    [0, 121, 242].map(c => `<div class="set-card">${SetCards.svg(c, 5)}</div>`).join('');
+  // The default deal depends on the deck: 18 cards for 243, 12 for 81.
+  const startInput = document.getElementById('start-cards');
+  document.querySelectorAll('input[name=dims]').forEach(r => r.addEventListener('change', () => {
+    startInput.placeholder = r.value === '5' ? '18' : '12';
+  }));
+</script>
+
+{% endblock %}
