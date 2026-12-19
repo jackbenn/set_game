@@ -69,7 +69,8 @@ of symbols by 0°, 60° or 120°.
 - **Calling Set:** one player at a time holds the claim, for the host's chosen
   number of seconds (default 15). Their picks are shown to everyone. A third
   pick is checked at once: a set scores, a non-set ends the claim, and so does
-  running out of time. With the penalty on, a miss costs a point.
+  running out of time. If the host turns on the penalty (it's off by
+  default), a miss costs a point.
 - **Dealing:** the starting deal is 12 cards for 81, 18 for 243. A found set is
   replaced from the deck unless more than the starting number of cards are out,
   in which case it's just removed.

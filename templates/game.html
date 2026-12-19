@@ -113,7 +113,8 @@
     // Board
     const narrow = window.innerWidth < 720;
     const n = state.board.length;
-    const cols = narrow ? 3 : Math.max(3, Math.ceil(n / 3));
+    // Phones get rows of four, so 18 cards fit in five rows without scrolling.
+    const cols = narrow ? 4 : Math.max(3, Math.ceil(n / 3));
     const board = $('board');
     board.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
     board.style.maxWidth = `${cols * 150}px`;
