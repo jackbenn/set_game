@@ -35,6 +35,13 @@ PRESENCE_SECONDS = 12
 
 DEFAULT_START_CARDS = {4: 12, 5: 18}
 
+# After a set is found, every page shows it for SHOW_SECONDS, then the empty
+# spaces for GAP_SECONDS, then the new cards (static/cards.js has the same
+# values in templates/game.html). Nobody can call Set until that's over.
+SHOW_SECONDS = 1.5
+GAP_SECONDS = 0.4
+SETTLE_SECONDS = SHOW_SECONDS + GAP_SECONDS
+
 
 def log(msg: str):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
@@ -112,8 +119,13 @@ def load(game_id: str) -> dict | None:
         row = db.execute("SELECT state FROM games WHERE id = ?", (game_id,)).fetchone()
     if not row:
         return None
-    games[game_id] = json.loads(row[0])
-    return games[game_id]
+    game = json.loads(row[0])
+    for p in game["players"]:          # games saved before misses were counted apart
+        if "misses" not in p:
+            p["misses"] = p.pop("penalties", 0)
+    game.setdefault("settle_until", 0)
+    games[game_id] = game
+    return game
 
 
 def require_game(game_id: str) -> dict:
@@ -175,8 +187,8 @@ def public_state(game: dict) -> dict:
                 "id": p["id"],
                 "name": p["name"],
                 "sets": p["sets"],
-                "penalties": p["penalties"],
-                "score": p["sets"] - p["penalties"],
+                "misses": p["misses"],
+                "score": score(game, p),
                 "present": p["id"] in present,
                 "no_sets": p["id"] in game["no_sets"],
             }
@@ -189,10 +201,15 @@ def public_state(game: dict) -> dict:
         },
         "no_sets": game["no_sets"],
         "voters_needed": len(present),
+        "settle_until": game["settle_until"],
         "event": game["event"],
         "version": game["version"],
         "server_time": time.time(),
     }
+
+
+def score(game: dict, player: dict) -> int:
+    return player["sets"] - (player["misses"] if game["penalty"] else 0)
 
 
 async def broadcast(game: dict):
@@ -239,26 +256,32 @@ def deal(game: dict):
 
 
 def collect(game: dict, cards: list[int]):
-    """Take a found set off the board, refilling it up to the starting count."""
-    board = game["board"]
-    if len(board) - 3 >= game["start_cards"]:
-        game["board"] = [c for c in board if c not in cards]
-    else:
-        new_board = []
-        for c in board:
-            if c in cards:
-                if game["deck"]:
-                    new_board.append(game["deck"].pop())
-            else:
-                new_board.append(c)
-        game["board"] = new_board
+    """Take a found set off the board, moving as few cards as possible.
+
+    Up to the starting count, new cards from the deck go in the empty spaces.
+    Any spaces still empty (extra cards were out, or the deck ran low) are
+    filled with the last cards on the board, which sit at the right on a wide
+    screen and at the bottom on a phone, and the board gets shorter.
+    """
+    board = [None if c in cards else c for c in game["board"]]
+    holes = [i for i, c in enumerate(board) if c is None]
+    refill = max(0, game["start_cards"] - (len(board) - len(holes)))
+    for i in holes[:refill]:
+        if game["deck"]:
+            board[i] = game["deck"].pop()
+    length = sum(c is not None for c in board)
+    holes = [i for i in range(length) if board[i] is None]
+    movers = [i for i in range(length, len(board)) if board[i] is not None]
+    for hole, mover in zip(holes, movers):
+        board[hole] = board[mover]
+    game["board"] = board[:length]
+    game["settle_until"] = time.time() + SETTLE_SECONDS
     board_changed(game)
 
 
 def fail_claim(game: dict, kind: str, text: str, cards: list[int] | None = None):
     player = find_player(game, game["claim"]["pid"])
-    if game["penalty"]:
-        player["penalties"] += 1
+    player["misses"] += 1
     set_event(game, kind, text, player["id"], cards)
     game["claim"] = None
 
@@ -345,13 +368,14 @@ async def create_game(
         "claim_seconds": max(5, min(60, claim_seconds)),
         "penalty": bool(penalty),
         "players": [{"id": 1, "name": name.strip()[:30] or "Host",
-                     "sets": 0, "penalties": 0}],
+                     "sets": 0, "misses": 0}],
         "host": 1,
         "deck": [],
         "board": [],
         "claim": None,
         "no_sets": [],
         "event": None,
+        "settle_until": 0,
         "version": 0,
         "created": time.time(),
     }
@@ -371,7 +395,7 @@ async def join_game(game_id: str = Form(...), name: str = Form(...)):
         return RedirectResponse(f"{PREFIX}/?error=Game+{code}+is+over", status_code=303)
     pid = max(p["id"] for p in game["players"]) + 1
     game["players"].append({"id": pid, "name": name.strip()[:30] or f"Player {pid}",
-                            "sets": 0, "penalties": 0})
+                            "sets": 0, "misses": 0})
     save(game)
     await broadcast(game)
     log(f"game={game['id']} joined by {name!r} (pid={pid})")
@@ -453,6 +477,8 @@ async def claim(game_id: str, body: PidBody):
     if game["claim"]:
         other = find_player(game, game["claim"]["pid"])["name"]
         return JSONResponse({"ok": False, "reason": f"{other} called it first"})
+    if time.time() < game["settle_until"]:
+        return JSONResponse({"ok": False, "reason": "Wait for the new cards"})
     seconds = game["claim_seconds"]
     game["claim"] = {"id": uuid.uuid4().hex, "pid": body.pid,
                      "deadline": time.time() + seconds, "selected": []}

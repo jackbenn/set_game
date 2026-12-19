@@ -71,9 +71,19 @@ of symbols by 0°, 60° or 120°.
   pick is checked at once: a set scores, a non-set ends the claim, and so does
   running out of time. If the host turns on the penalty (it's off by
   default), a miss costs a point.
-- **Dealing:** the starting deal is 12 cards for 81, 18 for 243. A found set is
-  replaced from the deck unless more than the starting number of cards are out,
-  in which case it's just removed.
+- **Dealing:** the starting deal is 12 cards for 81, 18 for 243. A found set
+  is replaced from the deck, in the same spaces, unless more than the starting
+  number of cards are out (or the deck runs short). Then the last cards on the
+  table move into the empty spaces and the table gets smaller. On a wide screen
+  the table is three rows filled a column at a time, so those cards come from
+  the right; on a phone it's rows of four, so they come from the bottom.
+- **Showing a set:** every page shows a found set for 1.5 seconds, the same as
+  a miss, then the empty spaces for 0.4 seconds, with any cards about to move
+  highlighted, then the new cards. Nobody can call Set until that's over.
+  `SHOW_SECONDS` and `GAP_SECONDS` in `main.py` and `SHOW` and `GAP` in
+  `templates/game.html` must match.
+- **Misses** are counted whether or not the penalty is on, and shown at the
+  end; the penalty only decides whether they come off the score.
 - **No sets:** each player can toggle it. Once every player who is present has
   (an open WebSocket, or a poll within the last 12 seconds), three cards are
   dealt and the votes clear. Votes also clear whenever the board changes.

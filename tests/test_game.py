@@ -10,14 +10,17 @@ from main import find_set, is_set, third_card
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "test.db"))
+    monkeypatch.setattr(main, "SETTLE_SECONDS", 0)
     main.games.clear()
     main.init_db()
     return TestClient(main.app)
 
 
-def start_game(client, dims=5, players=("Alice", "Bob")):
-    r = client.post("/set/games/create", follow_redirects=False,
-                    data={"name": players[0], "dims": dims, "claim_seconds": 15, "penalty": "1"})
+def start_game(client, dims=5, players=("Alice", "Bob"), penalty=True):
+    data = {"name": players[0], "dims": dims, "claim_seconds": 15}
+    if penalty:
+        data["penalty"] = "1"
+    r = client.post("/set/games/create", follow_redirects=False, data=data)
     code = re.search(r"lobby/(\w+)", r.headers["location"]).group(1)
     for name in players[1:]:
         client.post("/set/games/join", data={"game_id": code, "name": name})
@@ -103,3 +106,56 @@ def test_plays_to_the_end(client):
     assert state["status"] == "complete"
     assert state["deck_count"] == 0
     assert find_set(state["board"], 4) is None
+
+
+def test_misses_counted_without_penalty(client):
+    code = start_game(client, penalty=False)
+    board = client.get(f"/set/api/game/{code}/state").json()["board"]
+    bad = next([a, b, c] for a in board for b in board for c in board
+               if len({a, b, c}) == 3 and not is_set([a, b, c], 5))
+    api(client, code, "claim", {"pid": 1})
+    player = api(client, code, "select", {"pid": 1, "cards": bad})["state"]["players"][0]
+    assert player["misses"] == 1
+    assert player["score"] == 0
+
+
+def test_no_claim_until_new_cards_are_shown(client, monkeypatch):
+    monkeypatch.setattr(main, "SETTLE_SECONDS", 60)
+    code = start_game(client)
+    board = client.get(f"/set/api/game/{code}/state").json()["board"]
+    found = find_set(board, 5)
+    if not found:
+        pytest.skip("no set in this deal")
+    api(client, code, "claim", {"pid": 1})
+    api(client, code, "select", {"pid": 1, "cards": found})
+    res = api(client, code, "claim", {"pid": 2})
+    assert not res["ok"] and "new cards" in res["reason"]
+
+
+def make_game(board, deck, start=18):
+    return {"id": "TEST", "dims": 5, "start_cards": start, "board": board, "deck": deck,
+            "no_sets": [], "settle_until": 0, "status": "active", "claim": None}
+
+
+def test_collect_refills_in_place():
+    game = make_game(list(range(18)), [100, 101, 102, 103])
+    main.collect(game, [2, 7, 11])
+    assert game["board"] == [0, 1, 103, 3, 4, 5, 6, 102, 8, 9, 10, 101] + list(range(12, 18))
+
+
+def test_collect_fills_holes_from_the_end():
+    # 21 cards out, start is 18: no refill; the last cards fill the holes
+    game = make_game(list(range(21)), [100])
+    main.collect(game, [3, 9, 19])
+    assert game["board"] == [0, 1, 2, 18, 4, 5, 6, 7, 8, 20] + list(range(10, 18))
+    # a set taken from the end moves nothing
+    game = make_game(list(range(21)), [100])
+    main.collect(game, [18, 19, 20])
+    assert game["board"] == list(range(18))
+
+
+def test_collect_with_a_short_deck():
+    # one card left in the deck: it fills the first hole, the rest close up
+    game = make_game(list(range(18)), [100])
+    main.collect(game, [0, 5, 10])
+    assert game["board"] == [100, 1, 2, 3, 4, 16, 6, 7, 8, 9, 17, 11, 12, 13, 14, 15]
