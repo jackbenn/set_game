@@ -57,7 +57,7 @@
   // connect does not stop it.
   setInterval(async () => {
     try {
-      const r = await fetch(`${pfx}/api/game/${gameId}/state?pid=${playerId}`);
+      const r = await fetch(`${pfx}/api/game/${gameId}/state?pid=${playerId}`, { cache: 'no-store' });
       update(await r.json());
     } catch {}
   }, 4000);

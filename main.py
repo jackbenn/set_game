@@ -5,6 +5,7 @@ SQLite after every change, so a restart picks games up where they were.
 """
 
 import asyncio
+import hashlib
 import json
 import random
 import sqlite3
@@ -13,6 +14,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from itertools import combinations
+from pathlib import Path
 
 from fastapi import FastAPI, Form, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -26,6 +28,23 @@ app = FastAPI()
 templates = Jinja2Templates(directory="templates")
 templates.env.globals["prefix"] = PREFIX
 app.mount(f"{PREFIX}/static", StaticFiles(directory="static"), name="static")
+
+# Pages link to static files as style.css?v=<hash of the static files>, so a
+# deploy that changes them changes the links, and browsers can't go on using
+# old copies alongside new pages.
+templates.env.globals["v"] = hashlib.sha1(b"".join(
+    f.read_bytes() for f in sorted(Path("static").iterdir()) if f.is_file()
+)).hexdigest()[:10]
+
+
+@app.middleware("http")
+async def no_store(request: Request, call_next):
+    """Pages and game state must never come from a browser's cache: a phone
+    showing a saved copy shows an old table, or old code."""
+    response = await call_next(request)
+    if "/static/" not in request.url.path:
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 DB_PATH = "set_game.db"
 

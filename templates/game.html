@@ -269,6 +269,7 @@
   async function post(path, body) {
     const r = await fetch(`${pfx}/api/game/${gameId}/${path}`, {
       method: 'POST',
+      cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
@@ -321,7 +322,7 @@
 
   async function poll() {
     try {
-      const r = await fetch(`${pfx}/api/game/${gameId}/state?pid=${playerId}`);
+      const r = await fetch(`${pfx}/api/game/${gameId}/state?pid=${playerId}`, { cache: 'no-store' });
       apply(await r.json());
     } catch {}
   }

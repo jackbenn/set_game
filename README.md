@@ -53,6 +53,10 @@ repo, not from here.
   where they were.
 - **Templates:** Jinja2 (`templates/`), with plain JavaScript in the pages
 - **Cards:** drawn in the browser as SVG by `static/cards.js`
+- **Caching:** pages and the API are sent with `Cache-Control: no-store`, so
+  a phone never shows a saved copy. Static files are linked as
+  `style.css?v=<hash of static/>`, so each deploy that changes them gets new
+  links.
 - **Realtime:** a WebSocket at `/set/ws/{code}/{pid}` pushes the full game
   state after every change; pages also poll `/set/api/game/{code}/state` every
   3 seconds as a fallback. Actions are POSTs to the API.
