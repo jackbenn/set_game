@@ -97,7 +97,7 @@ in the middle of that.
 - **Size:** session
 - **Depends on:** SET-7
 - **Tags:** rules, cards, docs
-- **Commits:** 7ded498
+- **Commits:** 7ded498, 2af62a2
 
 Add a simpler 27-card version with three attributes, as a third choice of deck
 next to the 81 and 243. The rules page (`templates/how_to_play.html`) has to
@@ -130,12 +130,15 @@ description of the decks.
 ### Acceptance criteria
 - [x] The create page offers a 27-card deck with three attributes
 - [x] Its cards show number, color and shape, every symbol solid
-- [x] It deals 8 cards, in fours, and No sets deals four
+- [x] It deals 8 cards, in twos (two rows on a computer, two per row on a
+      phone), and No sets deals two
 - [x] The rules page and README describe the deck
 
 ### Notes
 - 2026-12-21: started with number, color and shape (all solid), and 8 cards
   dealt in fours.
+- 2026-12-21: after the first deploy, changed to twos: two rows on a
+  computer, two per row on a phone, and No sets deals two.
 
 ## [SET-7] Deal the 243-card deck in fours, starting at 20
 
