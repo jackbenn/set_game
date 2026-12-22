@@ -52,11 +52,11 @@ DB_PATH = "set_game.db"
 # or if their page polled within this many seconds.
 PRESENCE_SECONDS = 12
 
-# Each deck is dealt and laid out in groups: threes for 81 cards, fours for
-# 27 and 243. The table has that many cards per column on a wide screen and per row
-# on a phone, and No sets deals one more group.
+# Each deck is dealt and laid out in groups: twos for 27 cards, threes for
+# 81, fours for 243. The table has that many cards per column on a wide
+# screen and per row on a phone, and No sets deals one more group.
 DECKS = {
-    3: {"start": 8, "group": 4},
+    3: {"start": 8, "group": 2},
     4: {"start": 12, "group": 3},
     5: {"start": 20, "group": 4},
 }

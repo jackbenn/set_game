@@ -78,11 +78,11 @@ of symbols by 0°, 60° or 120°.
   pick is checked at once: a set scores, a non-set ends the claim, and so does
   running out of time. If the host turns on the penalty (it's off by
   default), a miss costs a point.
-- **Dealing:** cards come in groups, three at a time for 81 cards and four
-  for 27 and 243 (`DECKS` in `main.py`). The deal is 8 cards for 27, 12 for 81
-  and 20 for 243, fixed for each deck. On a wide screen the table has one row per card of a
-  group, filled a column at a time; on a phone it has a group per row, filled
-  across. The two are the same arrangement turned 90°, a computer's columns
+- **Dealing:** cards come in groups, two at a time for 27 cards, three for
+  81 and four for 243 (`DECKS` in `main.py`). The deal is 8 cards for 27, 12
+  for 81 and 20 for 243, fixed for each deck. On a wide screen the table has
+  one row per card of a group, filled a column at a time; on a phone it has a
+  group per row, filled across. The two are the same arrangement turned 90°, a computer's columns
   being a phone's rows. A found set is replaced from the deck, in the same
   spaces, unless more than the starting number of cards are out (or the deck
   runs short). Then the last cards on the table move into the empty spaces and
@@ -97,8 +97,8 @@ of symbols by 0°, 60° or 120°.
   end; the penalty only decides whether they come off the score.
 - **No sets:** each player can toggle it. Once every player who is present has
   (an open WebSocket, or a poll within the last 12 seconds), one more group is
-  dealt (three or four cards) and the votes clear. Votes also clear whenever
-  the board changes.
+  dealt (two, three or four cards) and the votes clear. Votes also clear
+  whenever the board changes.
 - **End:** the game ends as soon as the deck is empty and no set is left.
 - Players can join a game in progress.
 

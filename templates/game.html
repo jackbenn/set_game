@@ -160,7 +160,7 @@
     document.body.classList.toggle('claim-mine', !!myClaim());
     document.body.classList.toggle('claim-other', !!claim && !myClaim());
 
-    // Board. Cards come in groups (state.group: 3 for 81 cards, 4 for 243).
+    // Board. Cards come in groups (state.group: 2 for 27 cards, 3 for 81, 4 for 243).
     // On a wide screen there's a row per card of a group, filled a column at
     // a time, so extra cards make a new column on the right; a phone gets
     // rows of a group each, filled across, so extra cards make a new row.

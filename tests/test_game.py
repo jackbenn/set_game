@@ -49,7 +49,7 @@ def test_pages(client):
 
 
 def test_deal_sizes(client):
-    for dims, n, group in ((5, 20, 4), (4, 12, 3), (3, 8, 4)):
+    for dims, n, group in ((5, 20, 4), (4, 12, 3), (3, 8, 2)):
         code = start_game(client, dims=dims)
         state = client.get(f"/set/api/game/{code}/state").json()
         assert len(state["board"]) == n
