@@ -74,12 +74,13 @@ additions: a line in the status bar ("Ann says no sets"), shown the same way as
 
 ## [SET-5] Option to deal more cards automatically when there's no set
 
-- **Status:** idea
+- **Status:** done
 - **Priority:** P2
 - **Size:** session
 - **Depends on:** none
 - **Tags:** voting, rules
 - **Related:** SET-4
+- **Commits:** 656f9f0
 
 Add an option to automatically deal out more cards when there isn't a set.
 
@@ -89,6 +90,20 @@ next to the penalty, that deals three more cards whenever the board changes
 and has no set, instead of waiting for everyone to press No sets. The deal
 should wait until a found set has been shown and replaced, so it doesn't land
 in the middle of that.
+
+### Acceptance criteria
+- [x] The create page has an option, off by default, to deal more cards
+      automatically when there's no set
+- [x] With it on, a table with no set gets more cards, a group at a time (two,
+      three or four, by deck), until there is a set or the deck runs out
+- [x] After a found set, the deal waits until the set has been shown and
+      replaced
+- [x] With it off, nothing changes
+- [x] README and rules page describe the option
+
+### Notes
+- 2026-12-22: started. Deals a group per deck rather than always three. The
+  No sets button stays, as "Deal more", for when nobody can find the set.
 
 ## [SET-6] A simpler 27-card deck with three attributes
 
