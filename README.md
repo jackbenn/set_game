@@ -1,8 +1,9 @@
 # Set
 
 The card game Set, online for any number of players, in the classic
-four-attribute deck (81 cards) or a five-attribute deck (243 cards) whose fifth
-attribute is the orientation of the symbols.
+four-attribute deck (81 cards), a five-attribute deck (243 cards) whose fifth
+attribute is the orientation of the symbols, or a simple three-attribute deck
+(27 cards) without shading.
 
 Live at <https://bennetto.com/set/>.
 
@@ -64,7 +65,9 @@ repo, not from here.
 ### Cards
 
 A card is an integer from 0 to 3^d − 1, for d attributes. Its base-3 digits,
-lowest first, are number, color, shading, shape and orientation. Three cards
+lowest first, are number, color, shading, shape and orientation, except in the
+three-attribute deck, where they are number, color and shape, and every symbol
+is solid (only `static/cards.js` needs to know). Three cards
 are a set when every digit sums to 0 mod 3. Orientation rotates the whole group
 of symbols by 0°, 60° or 120°.
 
@@ -75,12 +78,16 @@ of symbols by 0°, 60° or 120°.
   pick is checked at once: a set scores, a non-set ends the claim, and so does
   running out of time. If the host turns on the penalty (it's off by
   default), a miss costs a point.
-- **Dealing:** the starting deal is 12 cards for 81, 18 for 243. A found set
-  is replaced from the deck, in the same spaces, unless more than the starting
-  number of cards are out (or the deck runs short). Then the last cards on the
-  table move into the empty spaces and the table gets smaller. On a wide screen
-  the table is three rows filled a column at a time, so those cards come from
-  the right; on a phone it's rows of four, so they come from the bottom.
+- **Dealing:** cards come in groups, three at a time for 81 cards and four
+  for 27 and 243 (`DECKS` in `main.py`). The deal is 8 cards for 27, 12 for 81
+  and 20 for 243, fixed for each deck. On a wide screen the table has one row per card of a
+  group, filled a column at a time; on a phone it has a group per row, filled
+  across. The two are the same arrangement turned 90°, a computer's columns
+  being a phone's rows. A found set is replaced from the deck, in the same
+  spaces, unless more than the starting number of cards are out (or the deck
+  runs short). Then the last cards on the table move into the empty spaces and
+  the table gets smaller, so those cards come from the right on a computer and
+  from the bottom on a phone.
 - **Showing a set:** every page shows a found set for 1.5 seconds, the same as
   a miss, then the empty spaces for 0.4 seconds, with any cards about to move
   highlighted, then the new cards. Nobody can call Set until that's over.
@@ -89,14 +96,17 @@ of symbols by 0°, 60° or 120°.
 - **Misses** are counted whether or not the penalty is on, and shown at the
   end; the penalty only decides whether they come off the score.
 - **No sets:** each player can toggle it. Once every player who is present has
-  (an open WebSocket, or a poll within the last 12 seconds), three cards are
-  dealt and the votes clear. Votes also clear whenever the board changes.
+  (an open WebSocket, or a poll within the last 12 seconds), one more group is
+  dealt (three or four cards) and the votes clear. Votes also clear whenever
+  the board changes.
 - **End:** the game ends as soon as the deck is empty and no set is left.
 - Players can join a game in progress.
 
-18 cards for the 243-card deck gives about the same chance of no set showing
-as 12 cards does in the 81-card game (roughly 2–3%, by simulation); 12 cards
-of 243 have no set about 38% of the time.
+With 20 cards of 243 there is no set about 0.4% of the time, against roughly
+2–3% for 12 cards of 81 (by simulation; 18 cards of 243 is 2.4%, 12 of 243 is
+38%). More cards out make a set likelier to be there but harder to spot, and
+20 keeps that from getting tiring. In the 27-card deck, 8 cards have no set
+2.8% of the time (counted exactly), 9 cards 0.04%, and any 10 always have one.
 
 ### API
 

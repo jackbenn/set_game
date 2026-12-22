@@ -160,18 +160,28 @@
     document.body.classList.toggle('claim-mine', !!myClaim());
     document.body.classList.toggle('claim-other', !!claim && !myClaim());
 
-    // Board. On a wide screen it's three rows, filled a column at a time, so
-    // extra cards make a new column on the right; phones get rows of four,
-    // filled across, so 18 cards fit without scrolling. Either way the last
-    // cards are the ones that move into empty spaces.
+    // Board. Cards come in groups (state.group: 3 for 81 cards, 4 for 243).
+    // On a wide screen there's a row per card of a group, filled a column at
+    // a time, so extra cards make a new column on the right; a phone gets
+    // rows of a group each, filled across, so extra cards make a new row.
+    // Either way the last cards are the ones that move into empty spaces.
     const { slots, marks } = boardView();
     const narrow = window.innerWidth < 720;
-    const cols = narrow ? 4 : Math.max(3, Math.ceil(slots.length / 3));
+    const group = state.group;
+    const cols = narrow ? group : Math.max(1, Math.ceil(slots.length / group));
     const board = $('board');
     board.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-    board.style.gridTemplateRows = narrow ? '' : 'repeat(3, auto)';
+    board.style.gridTemplateRows = narrow ? '' : `repeat(${group}, auto)`;
     board.style.gridAutoFlow = narrow ? 'row' : 'column';
-    board.style.maxWidth = `${cols * 150}px`;
+    // Cards up to 150px, but on a wide screen small enough that every row
+    // fits in the window below the board's top.
+    let size = 150;
+    if (!narrow) {
+      const top = board.getBoundingClientRect().top + window.scrollY;
+      const fit = (window.innerHeight - top - 16) / group - 12;
+      size = Math.max(90, Math.min(150, fit));
+    }
+    board.style.maxWidth = `${cols * size}px`;
     const picked = myClaim() ? mySelection : (claim ? claim.selected : []);
     // Rebuild the cards only when something on them changed, so a poll
     // landing mid-click doesn't swallow the click.
@@ -213,7 +223,7 @@
     const votes = state.no_sets.length;
     nb.textContent = state.voters_needed > 1
       ? `No sets (${votes}/${state.voters_needed})`
-      : 'No sets: deal 3 more';
+      : `No sets: deal ${state.group} more`;
 
     // Scores
     $('scores').innerHTML = [...state.players]

@@ -33,7 +33,7 @@ def api(client, code, path, body):
 
 
 def test_rules():
-    for dims in (4, 5):
+    for dims in (3, 4, 5):
         for a in range(0, 3**dims, 7):
             for b in range(1, 3**dims, 11):
                 if a != b:
@@ -49,11 +49,20 @@ def test_pages(client):
 
 
 def test_deal_sizes(client):
-    for dims, n in ((5, 18), (4, 12)):
+    for dims, n, group in ((5, 20, 4), (4, 12, 3), (3, 8, 4)):
         code = start_game(client, dims=dims)
         state = client.get(f"/set/api/game/{code}/state").json()
         assert len(state["board"]) == n
         assert state["deck_count"] == 3**dims - n
+        assert state["group"] == group
+
+
+def test_custom_deal_is_ignored(client):
+    r = client.post("/set/games/create", follow_redirects=False,
+                    data={"name": "Ann", "dims": 5, "start_cards": "9"})
+    code = re.search(r"lobby/(\w+)", r.headers["location"]).group(1)
+    client.post(f"/set/games/{code}/start", data={"pid": 1})
+    assert len(client.get(f"/set/api/game/{code}/state").json()["board"]) == 20
 
 
 def test_claims_and_scoring(client):
@@ -72,7 +81,7 @@ def test_claims_and_scoring(client):
         res = api(client, code, "select", {"pid": 2, "cards": found})
         assert res["result"] == "found"
         assert res["state"]["players"][1]["sets"] == 1
-        assert len(res["state"]["board"]) == 18
+        assert len(res["state"]["board"]) == 20
         assert not set(found) & set(res["state"]["board"])
 
 
@@ -80,23 +89,31 @@ def test_no_sets_vote_needs_everyone_here(client):
     code = start_game(client)
     for pid in (1, 2):
         client.get(f"/set/api/game/{code}/state?pid={pid}")
-    assert len(api(client, code, "nosets", {"pid": 1, "on": True})["state"]["board"]) == 18
+    assert len(api(client, code, "nosets", {"pid": 1, "on": True})["state"]["board"]) == 20
     state = api(client, code, "nosets", {"pid": 2, "on": True})["state"]
-    assert len(state["board"]) == 21
+    assert len(state["board"]) == 24
     assert state["no_sets"] == []
     # with extra cards out, a found set isn't replaced
     found = find_set(state["board"], 5)
     api(client, code, "claim", {"pid": 1})
-    assert len(api(client, code, "select", {"pid": 1, "cards": found})["state"]["board"]) == 18
+    assert len(api(client, code, "select", {"pid": 1, "cards": found})["state"]["board"]) == 21
 
 
-def test_plays_to_the_end(client):
+def test_no_sets_deals_three_in_the_81_card_game(client):
     code = start_game(client, dims=4)
+    for pid in (1, 2):
+        api(client, code, "nosets", {"pid": pid, "on": True})
+    assert len(client.get(f"/set/api/game/{code}/state").json()["board"]) == 15
+
+
+@pytest.mark.parametrize("dims", [3, 4])
+def test_plays_to_the_end(client, dims):
+    code = start_game(client, dims=dims)
     for _ in range(200):
         state = client.get(f"/set/api/game/{code}/state?pid=1").json()
         if state["status"] == "complete":
             break
-        found = find_set(state["board"], 4)
+        found = find_set(state["board"], dims)
         if found:
             api(client, code, "claim", {"pid": 1})
             api(client, code, "select", {"pid": 1, "cards": found})
@@ -105,7 +122,7 @@ def test_plays_to_the_end(client):
             api(client, code, "nosets", {"pid": 2, "on": True})
     assert state["status"] == "complete"
     assert state["deck_count"] == 0
-    assert find_set(state["board"], 4) is None
+    assert find_set(state["board"], dims) is None
 
 
 def test_misses_counted_without_penalty(client):

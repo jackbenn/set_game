@@ -52,7 +52,18 @@ DB_PATH = "set_game.db"
 # or if their page polled within this many seconds.
 PRESENCE_SECONDS = 12
 
-DEFAULT_START_CARDS = {4: 12, 5: 18}
+# Each deck is dealt and laid out in groups: threes for 81 cards, fours for
+# 27 and 243. The table has that many cards per column on a wide screen and per row
+# on a phone, and No sets deals one more group.
+DECKS = {
+    3: {"start": 8, "group": 4},
+    4: {"start": 12, "group": 3},
+    5: {"start": 20, "group": 4},
+}
+
+
+def group_size(game: dict) -> int:
+    return DECKS[game["dims"]]["group"]
 
 # After a set is found, every page shows it for SHOW_SECONDS, then the empty
 # spaces for GAP_SECONDS, then the new cards (static/cards.js has the same
@@ -196,6 +207,7 @@ def public_state(game: dict) -> dict:
         "status": game["status"],
         "dims": game["dims"],
         "start_cards": game["start_cards"],
+        "group": group_size(game),
         "claim_seconds": game["claim_seconds"],
         "penalty": game["penalty"],
         "host": game["host"],
@@ -315,15 +327,16 @@ def expire_claim_if_due(game: dict) -> bool:
 
 
 def check_votes(game: dict) -> bool:
-    """Deal three more cards once everyone present has said there's no set."""
+    """Deal another group of cards once everyone present has said there's no set."""
     if game["status"] != "active" or game["claim"] or not game["no_sets"]:
         return False
     if not present_pids(game) <= set(game["no_sets"]):
         return False
     if game["deck"]:
-        game["board"] += [game["deck"].pop() for _ in range(min(3, len(game["deck"])))]
+        n = min(group_size(game), len(game["deck"]))
+        game["board"] += [game["deck"].pop() for _ in range(n)]
         board_changed(game)
-        set_event(game, "deal", "Three more cards")
+        set_event(game, "deal", f"{n} more card{'s' if n != 1 else ''}")
     else:
         # The game would have ended if no set were left, so there is one.
         game["no_sets"] = []
@@ -372,13 +385,11 @@ async def how_to_play(request: Request):
 async def create_game(
     name: str = Form(...),
     dims: int = Form(5),
-    start_cards: str = Form(""),
     claim_seconds: int = Form(15),
     penalty: str = Form(""),
 ):
-    dims = 5 if dims == 5 else 4
-    start = int(start_cards) if start_cards.strip().isdigit() else DEFAULT_START_CARDS[dims]
-    start = max(3, min(30, start - start % 3))
+    dims = dims if dims in DECKS else 5
+    start = DECKS[dims]["start"]
     game = {
         "id": make_code(),
         "status": "waiting",

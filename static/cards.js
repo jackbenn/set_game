@@ -1,7 +1,9 @@
 // Draws Set cards as inline SVG.
 //
 // A card is an integer whose base-3 digits are, in order: number, color,
-// shading, shape and (in the five-attribute game) orientation. The symbols are
+// shading, shape and (in the five-attribute game) orientation. The
+// three-attribute deck has number, color and shape, all solid: its third
+// digit is the shape. The symbols are
 // drawn with their long axis vertical, side by side, and the whole group is
 // rotated by 0, 60 or 120 degrees. Line orientations are the same seen upside
 // down, so the cards read the same from any side of the table.
@@ -25,6 +27,7 @@ const SetCards = (() => {
   function digits(card, dims) {
     const d = [];
     for (let k = 0; k < dims; k++) { d.push(card % 3); card = Math.floor(card / 3); }
+    if (dims === 3) d.splice(2, 0, 0);   // solid; the third digit is shape
     while (d.length < 5) d.push(0);
     return d;
   }
@@ -63,7 +66,8 @@ const SetCards = (() => {
 
   function describe(card, dims) {
     const [num, color, shading, shape, orient] = digits(card, dims);
-    let s = `${num + 1} ${COLOR_NAMES[color]} ${SHADINGS[shading]} ${SHAPES[shape]}${num ? 's' : ''}`;
+    const shade = dims === 3 ? '' : `${SHADINGS[shading]} `;
+    let s = `${num + 1} ${COLOR_NAMES[color]} ${shade}${SHAPES[shape]}${num ? 's' : ''}`;
     if (dims === 5) s += `, ${['upright', 'tilted right', 'tilted left'][orient]}`;
     return s;
   }
