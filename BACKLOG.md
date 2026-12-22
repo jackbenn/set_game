@@ -1,6 +1,6 @@
 # Backlog — set_game
 
-Prefix: SET · Next ID: 7 · Schema: v1
+Prefix: SET · Next ID: 8 · Schema: v1
 
 ## [SET-1] Try the five-attribute deck with real players and tune it
 
@@ -92,11 +92,12 @@ in the middle of that.
 
 ## [SET-6] A simpler 27-card deck with three attributes
 
-- **Status:** idea
+- **Status:** done
 - **Priority:** unknown
 - **Size:** session
-- **Depends on:** none
+- **Depends on:** SET-7
 - **Tags:** rules, cards, docs
+- **Commits:** 7ded498
 
 Add a simpler 27-card version with three attributes, as a third choice of deck
 next to the 81 and 243. The rules page (`templates/how_to_play.html`) has to
@@ -115,9 +116,80 @@ keeps the weakest attribute.
 
 **Cards dealt.** Any 10 cards of 27 always contain a set (the largest set-free
 group in the 27-card deck is 9), so the No sets vote would only matter below
-that. A default of 9 seems natural; check by simulation how often 9 have no set.
+that. Counting every group exactly, the chance of no set is 36% for 6 cards,
+14% for 7, 2.8% for 8, 0.04% for 9 and 0 for 10. So 9 cards almost never need
+the vote, and 8 matches the 2–3% of the other two decks. With the group size
+per deck from SET-7, 8 cards in groups of four (laid out like the 243-card
+deck) fits; 9 in groups of three is the other choice.
 
 Places that assume 4 or 5 today: `DEFAULT_START_CARDS` and `dims = 5 if dims
 == 5 else 4` in `main.py`, the deck radios and the 18/12 default in
 `templates/index.html`, the example cards on the rules page, and the README's
 description of the decks.
+
+### Acceptance criteria
+- [x] The create page offers a 27-card deck with three attributes
+- [x] Its cards show number, color and shape, every symbol solid
+- [x] It deals 8 cards, in fours, and No sets deals four
+- [x] The rules page and README describe the deck
+
+### Notes
+- 2026-12-21: started with number, color and shape (all solid), and 8 cards
+  dealt in fours.
+
+## [SET-7] Deal the 243-card deck in fours, starting at 20
+
+- **Status:** done
+- **Priority:** unknown
+- **Size:** session
+- **Depends on:** none
+- **Tags:** rules, ui
+- **Related:** SET-5
+- **Commits:** 7ded498
+
+Drop the assumption that cards come three at a time. The 81-card deck is laid
+out in threes and the 243-card deck in fours, on both a computer and a phone.
+Raise the 243-card deal from 18 to 20 (18 is a bit low), and take away the
+custom "Cards dealt" setting.
+
+Today every deck is in threes: No sets deals three cards (`main.py`, the
+`range(min(3, ...))` in the no-sets deal), a wide screen has three rows filled
+a column at a time, a phone has rows of four (`templates/game.html`, the board
+layout), and the host can type any multiple of 3 as "Cards dealt"
+(`templates/index.html`, `start_cards` in `create_game` in `main.py`).
+
+- **81 cards, in threes:** three cards per column on a computer (three rows,
+  filled a column at a time, as now) and three cards per row on a phone
+  (instead of four). No sets deals three.
+- **243 cards, in fours:** four cards per column on a computer (four rows) and
+  four cards per row on a phone. No sets deals four. Extra cards make a new
+  column on a computer and a new row on a phone, and when the table shrinks
+  after a set those are the cards that move into the gaps.
+- **Same arrangement on both:** the phone layout is the computer's turned 90°:
+  a computer's columns, top to bottom, are a phone's rows, left to right, so
+  the first card is top-left on both.
+- **Deal for 243:** 20. By simulation the chance of no set is about 8% for 16
+  cards, 2.4% for 18, 0.4% for 20 and under 0.01% for 24. More cards also make
+  each set harder to find among them, so 20 rather than 24, to keep it from
+  getting painful.
+- **No custom deal:** remove the "Cards dealt" field and the `start_cards`
+  form parameter; each deck has its fixed deal (12 and 20).
+- Store the group size with the deck (next to `DEFAULT_START_CARDS`) and send
+  it in the state, so the page lays out by it rather than by `dims`. Then a
+  new deck (SET-6) picks its own.
+- Update the README (the Dealing section, and the 18-card paragraph with its
+  odds), the rules page ("so 18 are dealt", "three more cards are dealt"), the
+  lobby's "N dealt", and the deal comment in `templates/index.html`.
+
+### Acceptance criteria
+- [x] In an 81-card game, No sets deals three, and the table is three cards per
+      column on a computer and three per row on a phone
+- [x] In a 243-card game, No sets deals four, and the table is four cards per
+      column on a computer and four per row on a phone
+- [x] A new 243-card game deals 20; an 81-card game deals 12
+- [x] The create page has no "Cards dealt" field, and the server ignores one
+- [x] README and rules page describe the new deal
+
+### Notes
+- 2026-12-21: started. Cards on a computer are also sized to the window's
+  height (between 90 and 150px), so four rows fit on a laptop.
