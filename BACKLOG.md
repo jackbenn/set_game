@@ -21,7 +21,7 @@ whether 18 cards and 15 seconds feel right.
 ## [SET-2] Lengthen the symbols to make orientation stand out
 
 - **Status:** idea
-- **Priority:** unknown
+- **Priority:** P4
 - **Size:** quick
 - **Depends on:** none
 - **Tags:** cards, ui
@@ -38,7 +38,7 @@ a different shape, and that stripes stay visible.
 ## [SET-3] Animate cards into the gaps, or keep the gaps blank longer
 
 - **Status:** idea
-- **Priority:** unknown
+- **Priority:** P3
 - **Size:** session
 - **Depends on:** none
 - **Tags:** ui
@@ -59,7 +59,7 @@ about to move outlined, and then the board is redrawn with them in place.
 ## [SET-4] Make it more obvious when someone says "no sets"
 
 - **Status:** idea
-- **Priority:** unknown
+- **Priority:** P2
 - **Size:** quick
 - **Depends on:** none
 - **Tags:** ui, voting
@@ -75,7 +75,7 @@ additions: a line in the status bar ("Ann says no sets"), shown the same way as
 ## [SET-5] Option to deal more cards automatically when there's no set
 
 - **Status:** idea
-- **Priority:** unknown
+- **Priority:** P2
 - **Size:** session
 - **Depends on:** none
 - **Tags:** voting, rules
