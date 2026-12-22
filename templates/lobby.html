@@ -18,7 +18,7 @@
 
     <p class="hint">
       {{ 3 ** game.dims }} cards ({{ game.dims }} attributes), {{ game.start_cards }} dealt,
-      {{ game.claim_seconds }}s to pick a set{% if game.penalty %}, a point off for a miss{% endif %}.
+      {{ game.claim_seconds }}s to pick a set{% if game.penalty %}, a point off for a miss{% endif %}{% if game.auto_deal %}, more cards dealt automatically when there's no set{% endif %}.
       Players can also join after the game starts.
     </p>
 

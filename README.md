@@ -99,6 +99,11 @@ of symbols by 0°, 60° or 120°.
   (an open WebSocket, or a poll within the last 12 seconds), one more group is
   dealt (two, three or four cards) and the votes clear. Votes also clear
   whenever the board changes.
+- **Automatic dealing:** a host setting, off by default. Whenever the table has
+  no set, groups are dealt until it has one or the deck is out: at the start as
+  part of the deal, and after a found set once it has been shown and replaced.
+  There is then always a set, so the No sets button becomes "Deal more", with
+  the same vote, for when nobody can find it.
 - **End:** the game ends as soon as the deck is empty and no set is left.
 - Players can join a game in progress.
 

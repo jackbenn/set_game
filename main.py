@@ -154,6 +154,7 @@ def load(game_id: str) -> dict | None:
         if "misses" not in p:
             p["misses"] = p.pop("penalties", 0)
     game.setdefault("settle_until", 0)
+    game.setdefault("auto_deal", False)
     games[game_id] = game
     return game
 
@@ -210,6 +211,7 @@ def public_state(game: dict) -> dict:
         "group": group_size(game),
         "claim_seconds": game["claim_seconds"],
         "penalty": game["penalty"],
+        "auto_deal": game["auto_deal"],
         "host": game["host"],
         "board": game["board"],
         "deck_count": len(game["deck"]),
@@ -278,12 +280,30 @@ def board_changed(game: dict):
         log(f"game={game['id']} complete")
 
 
+def deal_group(game: dict) -> int:
+    """Add one more group of cards to the table; returns how many were dealt."""
+    n = min(group_size(game), len(game["deck"]))
+    game["board"] += [game["deck"].pop() for _ in range(n)]
+    board_changed(game)
+    return n
+
+
+def deal_until_set(game: dict) -> int:
+    """Add groups until there's a set or the deck is out; returns the cards dealt."""
+    n = 0
+    while game["deck"] and not find_set(game["board"], game["dims"]):
+        n += deal_group(game)
+    return n
+
+
 def deal(game: dict):
     game["deck"] = list(range(3 ** game["dims"]))
     random.shuffle(game["deck"])
     n = game["start_cards"]
     game["board"], game["deck"] = game["deck"][:n], game["deck"][n:]
     board_changed(game)
+    if game["auto_deal"]:
+        deal_until_set(game)
 
 
 def collect(game: dict, cards: list[int]):
@@ -326,6 +346,17 @@ def expire_claim_if_due(game: dict) -> bool:
     return False
 
 
+def auto_deal_if_due(game: dict) -> bool:
+    """If the host chose it, deal more cards when the table has no set, once
+    the last found set has been shown and replaced."""
+    if not game["auto_deal"] or game["claim"] or time.time() < game["settle_until"]:
+        return False
+    n = deal_until_set(game)
+    if n:
+        set_event(game, "deal", f"No set: {n} more card{'s' if n != 1 else ''}")
+    return n > 0
+
+
 def check_votes(game: dict) -> bool:
     """Deal another group of cards once everyone present has said there's no set."""
     if game["status"] != "active" or game["claim"] or not game["no_sets"]:
@@ -333,9 +364,7 @@ def check_votes(game: dict) -> bool:
     if not present_pids(game) <= set(game["no_sets"]):
         return False
     if game["deck"]:
-        n = min(group_size(game), len(game["deck"]))
-        game["board"] += [game["deck"].pop() for _ in range(n)]
-        board_changed(game)
+        n = deal_group(game)
         set_event(game, "deal", f"{n} more card{'s' if n != 1 else ''}")
     else:
         # The game would have ended if no set were left, so there is one.
@@ -345,10 +374,12 @@ def check_votes(game: dict) -> bool:
 
 
 async def refresh(game: dict):
-    """Resolve anything that came due on its own (a timeout, a departed voter)."""
+    """Resolve anything that came due on its own (a timeout, an
+    automatic deal, a departed voter)."""
     if game["status"] != "active":
         return
     changed = expire_claim_if_due(game)
+    changed = auto_deal_if_due(game) or changed
     changed = check_votes(game) or changed
     if changed:
         save(game)
@@ -360,6 +391,19 @@ async def claim_timer(game_id: str, claim_id: str, seconds: float):
     game = load(game_id)
     if game and game["claim"] and game["claim"]["id"] == claim_id:
         await refresh(game)
+
+
+async def settle_timer(game_id: str, seconds: float):
+    await asyncio.sleep(seconds + 0.05)
+    game = load(game_id)
+    if game:
+        await refresh(game)
+
+
+def run_in_background(coro):
+    task = asyncio.create_task(coro)
+    background_tasks.add(task)
+    task.add_done_callback(background_tasks.discard)
 
 
 # ── Pages ──────────────────────────────────────────────────────────────────────
@@ -387,6 +431,7 @@ async def create_game(
     dims: int = Form(5),
     claim_seconds: int = Form(15),
     penalty: str = Form(""),
+    auto_deal: str = Form(""),
 ):
     dims = dims if dims in DECKS else 5
     start = DECKS[dims]["start"]
@@ -397,6 +442,7 @@ async def create_game(
         "start_cards": start,
         "claim_seconds": max(5, min(60, claim_seconds)),
         "penalty": bool(penalty),
+        "auto_deal": bool(auto_deal),
         "players": [{"id": 1, "name": name.strip()[:30] or "Host",
                      "sets": 0, "misses": 0}],
         "host": 1,
@@ -514,9 +560,7 @@ async def claim(game_id: str, body: PidBody):
                      "deadline": time.time() + seconds, "selected": []}
     set_event(game, "claim", f"{player['name']} called Set!", body.pid)
     save(game)
-    task = asyncio.create_task(claim_timer(game["id"], game["claim"]["id"], seconds))
-    background_tasks.add(task)
-    task.add_done_callback(background_tasks.discard)
+    run_in_background(claim_timer(game["id"], game["claim"]["id"], seconds))
     await broadcast(game)
     return JSONResponse({"ok": True, "state": public_state(game)})
 
@@ -544,6 +588,8 @@ async def select(game_id: str, body: SelectBody):
             game["claim"] = None
             set_event(game, "found", f"{player['name']} found a set", body.pid, cards)
             collect(game, cards)
+            if game["auto_deal"]:
+                run_in_background(settle_timer(game["id"], SETTLE_SECONDS))
             result = "found"
         else:
             fail_claim(game, "fail", f"{player['name']}: not a set", cards)

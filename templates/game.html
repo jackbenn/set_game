@@ -221,9 +221,13 @@
     nb.classList.toggle('others', active && !claim && !votedNo &&
                                   state.no_sets.some(id => id !== playerId));
     const votes = state.no_sets.length;
-    nb.textContent = state.voters_needed > 1
-      ? `No sets (${votes}/${state.voters_needed})`
-      : `No sets: deal ${state.group} more`;
+    // With automatic dealing there's always a set, so the vote only means
+    // that nobody can find it.
+    if (state.voters_needed > 1) {
+      nb.textContent = `${state.auto_deal ? 'Deal more' : 'No sets'} (${votes}/${state.voters_needed})`;
+    } else {
+      nb.textContent = state.auto_deal ? `Deal ${state.group} more` : `No sets: deal ${state.group} more`;
+    }
 
     // Scores
     $('scores').innerHTML = [...state.players]
@@ -231,7 +235,7 @@
       .map(p => `<li class="${p.id === playerId ? 'me' : ''}">
           <span class="dot ${p.present ? 'here' : ''}" title="${p.present ? 'here' : 'away'}"></span>
           <span class="pname">${escapeHtml(p.name)}</span>
-          ${p.no_sets ? '<span class="tag">no sets</span>' : ''}
+          ${p.no_sets ? `<span class="tag">${state.auto_deal ? 'deal more' : 'no sets'}</span>` : ''}
           ${claim && claim.pid === p.id ? '<span class="tag tag-hot">picking</span>' : ''}
           <span class="pscore" title="${p.sets} sets, ${p.misses} misses">${p.score}</span>
         </li>`).join('');
