@@ -84,9 +84,14 @@
     clockOffset = newState.server_time - Date.now() / 1000;
     const hadClaim = myClaim();
     const oldBoard = state ? state.board : null;
+    const oldVotes = state ? state.no_sets : newState.no_sets;
     state = newState;
     if (!myClaim()) { mySelection = []; busy = false; }
     else if (!hadClaim) { mySelection = []; }
+    // The last vote needed deals the cards and clears the votes at once, so
+    // it never shows up here; the new cards speak for themselves.
+    const newVotes = state.no_sets.filter(id => id !== playerId && !oldVotes.includes(id));
+    if (newVotes.length && !state.claim) flashVotes(newVotes);
     const ev = state.event;
     if (ev && ev.seq !== lastSeq) {
       const isNew = lastSeq !== 0;
@@ -145,6 +150,17 @@
     statusTimer = setTimeout(() => { el.textContent = ''; el.className = 'status'; }, 4000);
   }
 
+  // Pulse the background and say who, when others say there's no set
+  function flashVotes(pids) {
+    const one = pids.length === 1;
+    const what = state.auto_deal ? (one ? 'wants more cards' : 'want more cards')
+                                 : (one ? 'says no sets' : 'say no sets');
+    flashStatus({ kind: 'vote', text: `${pids.map(nameOf).join(' and ')} ${what}` });
+    document.body.classList.remove('vote-flash');
+    void document.body.offsetWidth;    // so a second vote restarts the animation
+    document.body.classList.add('vote-flash');
+  }
+
   // ── Rendering ─────────────────────────────────────────────────────────────
 
   function render() {
@@ -157,6 +173,7 @@
     $('deck-count').textContent = state.deck_count;
 
     // The page tints while someone is picking
+    if (claim) document.body.classList.remove('vote-flash');
     document.body.classList.toggle('claim-mine', !!myClaim());
     document.body.classList.toggle('claim-other', !!claim && !myClaim());
 

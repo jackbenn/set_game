@@ -98,7 +98,8 @@ of symbols by 0°, 60° or 120°.
 - **No sets:** each player can toggle it. Once every player who is present has
   (an open WebSocket, or a poll within the last 12 seconds), one more group is
   dealt (two, three or four cards) and the votes clear. Votes also clear
-  whenever the board changes.
+  whenever the board changes. When someone votes, everyone else's background
+  pulses blue twice and the status bar says who it was.
 - **Automatic dealing:** a host setting, off by default. Whenever the table has
   no set, groups are dealt until it has one or the deck is out: at the start as
   part of the deal, and after a found set once it has been shown and replaced.

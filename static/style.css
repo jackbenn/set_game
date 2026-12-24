@@ -39,6 +39,19 @@ body {
 body.claim-other { background: #f7e7b4; }
 body.claim-mine { background: #f6d3cd; }
 
+/* Someone else said there's no set: two soft pulses, or one steady tint for
+   people who ask for less motion. */
+body.vote-flash { animation: vote-pulse 0.55s ease-in-out 2; }
+@keyframes vote-pulse {
+  50% { background-color: #bcd6f7; }
+}
+@keyframes vote-tint {
+  from, to { background-color: #d6e5f9; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.vote-flash { animation: vote-tint 1.5s 1; }
+}
+
 h1, h2, h3 { font-family: var(--font); font-weight: normal; }
 h1 { font-size: 1.8rem; }
 h2 { font-size: 1.3rem; margin-bottom: 1rem; }
@@ -292,7 +305,7 @@ input:focus { outline: none; border-color: var(--accent); }
 }
 .status-found { color: var(--good); }
 .status-fail, .status-timeout { color: var(--urgent); }
-.status-claim, .status-deal, .status-still, .status-start { color: var(--accent); }
+.status-claim, .status-vote, .status-deal, .status-still, .status-start { color: var(--accent); }
 
 .claim-bar {
   position: absolute;
