@@ -58,12 +58,13 @@ about to move outlined, and then the board is redrawn with them in place.
 
 ## [SET-4] Make it more obvious when someone says "no sets"
 
-- **Status:** idea
+- **Status:** done
 - **Priority:** P2
 - **Size:** quick
 - **Depends on:** none
 - **Tags:** ui, voting
 - **Related:** SET-5
+- **Commits:** 6939028
 
 Make it more obvious when someone says "no sets".
 
@@ -71,6 +72,19 @@ Now the player gets a small "no sets" tag in the players list, and everyone
 who hasn't said it yet sees their No-sets button turn gold and pulse. Possible
 additions: a line in the status bar ("Ann says no sets"), shown the same way as
 "Jack called Set!".
+
+### Acceptance criteria
+- [x] When someone else says no sets, the background pulses light blue twice
+      and the status bar says who
+- [x] Your own vote, a withdrawn vote and votes clearing don't flash
+- [x] The vote that completes the count deals without a flash
+- [x] With automatic dealing on, the status bar says the player wants more
+      cards
+- [x] With reduced motion set, there's one steady tint instead of pulses
+
+### Notes
+- 2026-12-24: started. Blue because yellow and red already mean someone is
+  picking.
 
 ## [SET-5] Option to deal more cards automatically when there's no set
 
