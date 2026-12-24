@@ -37,11 +37,12 @@ a different shape, and that stripes stay visible.
 
 ## [SET-3] Animate cards into the gaps, or keep the gaps blank longer
 
-- **Status:** idea
+- **Status:** done
 - **Priority:** P3
 - **Size:** session
 - **Depends on:** none
 - **Tags:** ui
+- **Commits:** daa043e
 
 Use an animation to move the cards, or increase the time the spaces are blank.
 
@@ -55,6 +56,23 @@ about to move outlined, and then the board is redrawn with them in place.
   example by measuring both positions and animating a transform). When extra
   cards are out the board loses a column on a wide screen, so the other cards
   change size at the same moment, which the animation would need to handle.
+
+### Acceptance criteria
+- [x] On a computer, cards that stay keep their place and size when the table
+      gains or loses a column beyond the starting deal
+- [x] After a found set, its cards fade out, then cards that move slide into
+      the gaps, then new cards turn over
+- [x] New cards glow for about 3 seconds, also after No sets or an automatic
+      deal, and Set can be called while they do
+- [x] Nobody can call Set until the changes are over
+- [x] With reduced motion set, nothing slides or turns; moved and new cards
+      are still marked
+
+### Notes
+- 2026-12-24: started. Rather than a longer gap: keep the table still, change
+  one thing at a time, and mark new cards. Decided against dealing cards
+  across the screen (they'd cross the cards you're remembering) and against
+  leaving gaps unfilled (the table gets ragged and stays bigger).
 
 ## [SET-4] Make it more obvious when someone says "no sets"
 
