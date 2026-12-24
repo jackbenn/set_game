@@ -65,12 +65,19 @@ DECKS = {
 def group_size(game: dict) -> int:
     return DECKS[game["dims"]]["group"]
 
-# After a set is found, every page shows it for SHOW_SECONDS, then the empty
-# spaces for GAP_SECONDS, then the new cards (static/cards.js has the same
-# values in templates/game.html). Nobody can call Set until that's over.
+# After a set is found, every page shows it for SHOW_SECONDS, fades it out,
+# slides any cards that move into the empty spaces, then turns over the new
+# cards. templates/game.html has the same values. Nobody can call Set until
+# that's over.
 SHOW_SECONDS = 1.5
-GAP_SECONDS = 0.4
-SETTLE_SECONDS = SHOW_SECONDS + GAP_SECONDS
+CLEAR_SECONDS = 0.2
+MOVE_SECONDS = 0.5      # only if cards move
+DEAL_SECONDS = 0.3      # only if there are new cards
+
+
+def settle_seconds(moved: bool, dealt: bool) -> float:
+    return (SHOW_SECONDS + CLEAR_SECONDS + (MOVE_SECONDS if moved else 0)
+            + (DEAL_SECONDS if dealt else 0))
 
 
 def log(msg: str):
@@ -317,16 +324,16 @@ def collect(game: dict, cards: list[int]):
     board = [None if c in cards else c for c in game["board"]]
     holes = [i for i, c in enumerate(board) if c is None]
     refill = max(0, game["start_cards"] - (len(board) - len(holes)))
-    for i in holes[:refill]:
-        if game["deck"]:
-            board[i] = game["deck"].pop()
+    dealt = min(refill, len(holes), len(game["deck"]))
+    for i in holes[:dealt]:
+        board[i] = game["deck"].pop()
     length = sum(c is not None for c in board)
     holes = [i for i in range(length) if board[i] is None]
     movers = [i for i in range(length, len(board)) if board[i] is not None]
     for hole, mover in zip(holes, movers):
         board[hole] = board[mover]
     game["board"] = board[:length]
-    game["settle_until"] = time.time() + SETTLE_SECONDS
+    game["settle_until"] = time.time() + settle_seconds(bool(movers), dealt > 0)
     board_changed(game)
 
 
@@ -589,7 +596,8 @@ async def select(game_id: str, body: SelectBody):
             set_event(game, "found", f"{player['name']} found a set", body.pid, cards)
             collect(game, cards)
             if game["auto_deal"]:
-                run_in_background(settle_timer(game["id"], SETTLE_SECONDS))
+                run_in_background(settle_timer(
+                    game["id"], max(0, game["settle_until"] - time.time())))
             result = "found"
         else:
             fail_claim(game, "fail", f"{player['name']}: not a set", cards)

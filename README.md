@@ -89,10 +89,17 @@ of symbols by 0°, 60° or 120°.
   the table gets smaller, so those cards come from the right on a computer and
   from the bottom on a phone.
 - **Showing a set:** every page shows a found set for 1.5 seconds, the same as
-  a miss, then the empty spaces for 0.4 seconds, with any cards about to move
-  highlighted, then the new cards. Nobody can call Set until that's over.
-  `SHOW_SECONDS` and `GAP_SECONDS` in `main.py` and `SHOW` and `GAP` in
+  a miss. Then one thing changes at a time, so the cards you remember are easy
+  to keep track of: the set fades out (0.2 seconds), any cards that move slide
+  into the empty spaces (0.5), and new cards turn over (0.3). New cards glow
+  for about 3 seconds. Nobody can call Set until the new cards are over, but
+  can while they glow. `SHOW_SECONDS`, `CLEAR_SECONDS`, `MOVE_SECONDS` and
+  `DEAL_SECONDS` in `main.py` and `SHOW`, `CLEAR`, `MOVE` and `DEAL` in
   `templates/game.html` must match.
+- **Cards that stay don't move:** on a wide screen, the table's left edge and
+  card size leave room for one column more than the starting deal, so adding or
+  losing it shifts nothing. If more columns are out than fit, all the cards
+  slide or shrink together. On a phone, extra cards only add rows.
 - **Misses** are counted whether or not the penalty is on, and shown at the
   end; the penalty only decides whether they come off the score.
 - **No sets:** each player can toggle it. Once every player who is present has

@@ -57,11 +57,13 @@
   let lastCardsEvent = null;  // the latest found set or failed pick
   let statusTimer = null;
 
-  // A found set, or a miss, stays up for SHOW seconds. After a set, its
-  // spaces are then empty for GAP seconds, with any cards about to move into
-  // them highlighted, and then the new board appears. Same values as main.py.
-  const SHOW = 1.5, GAP = 0.4;
-  let anim = null;            // {kind, cards, oldBoard, at}: the event being shown
+  // A found set, or a miss, stays up for SHOW seconds. After a set, one thing
+  // changes at a time, so it's easy to see which cards are which: the set
+  // fades out (CLEAR), cards that move slide into the empty spaces (MOVE, if
+  // any do), and new cards turn over (DEAL, if any). Same values as main.py.
+  const SHOW = 1.5, CLEAR = 0.2, MOVE = 0.5, DEAL = 0.3;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let anim = null;            // {kind, cards, oldBoard, newBoard, phase}: the event being shown
   let settleTimer = null;
 
   const $ = id => document.getElementById(id);
@@ -110,36 +112,56 @@
   function startAnim(ev, oldBoard) {
     const before = ev.kind === 'found' ? oldBoard : state.board;
     if (!before || !ev.cards.every(c => before.includes(c))) return;
-    const end = ev.at + SHOW + (ev.kind === 'found' ? GAP : 0);
-    if (now() >= end) return;
-    anim = { kind: ev.kind, cards: ev.cards, oldBoard: before, at: ev.at };
-    const mine = anim;
-    const later = (t, fn) => setTimeout(fn, Math.max(0, (t - now()) * 1000));
-    later(ev.at + SHOW, () => { if (anim === mine) render(); });
-    later(end, () => { if (anim === mine) { anim = null; render(); } });
+    const newBoard = state.board;
+    const phases = [['show', SHOW]];
+    if (ev.kind === 'found') {
+      phases.push(['clear', CLEAR]);
+      if (newBoard.some((c, i) => before.includes(c) && before[i] !== c)) phases.push(['move', MOVE]);
+      if (newBoard.some(c => !before.includes(c))) phases.push(['deal', DEAL]);
+    }
+    const mine = { kind: ev.kind, cards: ev.cards, oldBoard: before, newBoard, phase: null };
+    let t = ev.at;
+    for (const [phase, seconds] of phases) {
+      const start = t;
+      t += seconds;
+      if (now() >= t) continue;
+      if (!mine.phase) mine.phase = phase;
+      else setTimeout(() => { if (anim === mine) { mine.phase = phase; render(); } },
+                      (start - now()) * 1000);
+    }
+    if (!mine.phase) return;
+    anim = mine;
+    setTimeout(() => { if (anim === mine) { anim = null; render(); } }, (t - now()) * 1000);
   }
 
   // What the board shows now: [card or null for an empty space], and the
   // extra classes for some cards.
   function boardView() {
     const marks = {};
-    const mark = (c, cls) => { marks[c] = cls; };
+    const mark = (cards, cls) => cards.forEach(c => { marks[c] = cls; });
     if (!anim) return { slots: state.board, marks };
-    const showing = now() < anim.at + SHOW;
     if (anim.kind !== 'found') {
-      anim.cards.forEach(c => mark(c, 'failed'));
+      mark(anim.cards, 'failed');
       return { slots: state.board, marks };
     }
-    if (showing) {
-      anim.cards.forEach(c => mark(c, 'found'));
-      return { slots: anim.oldBoard, marks };
+    const { cards, oldBoard, newBoard, phase } = anim;
+    if (phase === 'show') {
+      mark(cards, 'found');
+      return { slots: oldBoard, marks };
     }
-    // The gap: found cards gone, cards that will move highlighted in place
-    const slots = anim.oldBoard.map(c => anim.cards.includes(c) ? null : c);
-    slots.forEach((c, i) => {
-      if (c !== null && state.board.includes(c) && state.board.indexOf(c) !== i) mark(c, 'moving');
-    });
-    return { slots, marks };
+    const movers = newBoard.filter((c, i) => oldBoard.includes(c) && oldBoard[i] !== c);
+    if (phase === 'clear') {
+      mark(cards, 'found leaving');
+      mark(movers, 'moving');
+      return { slots: oldBoard, marks };
+    }
+    if (phase === 'move') {
+      mark(movers, 'moving');
+      // The old spaces, with the moved cards in place and no new ones yet
+      const slots = oldBoard.map((_, i) => oldBoard.includes(newBoard[i]) ? newBoard[i] : null);
+      return { slots, marks };
+    }
+    return { slots: newBoard, marks };
   }
 
   function flashStatus(ev) {
@@ -177,44 +199,10 @@
     document.body.classList.toggle('claim-mine', !!myClaim());
     document.body.classList.toggle('claim-other', !!claim && !myClaim());
 
-    // Board. Cards come in groups (state.group: 2 for 27 cards, 3 for 81, 4 for 243).
-    // On a wide screen there's a row per card of a group, filled a column at
-    // a time, so extra cards make a new column on the right; a phone gets
-    // rows of a group each, filled across, so extra cards make a new row.
-    // Either way the last cards are the ones that move into empty spaces.
     const { slots, marks } = boardView();
-    const narrow = window.innerWidth < 720;
-    const group = state.group;
-    const cols = narrow ? group : Math.max(1, Math.ceil(slots.length / group));
-    const board = $('board');
-    board.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-    board.style.gridTemplateRows = narrow ? '' : `repeat(${group}, auto)`;
-    board.style.gridAutoFlow = narrow ? 'row' : 'column';
-    // Cards up to 150px, but on a wide screen small enough that every row
-    // fits in the window below the board's top.
-    let size = 150;
-    if (!narrow) {
-      const top = board.getBoundingClientRect().top + window.scrollY;
-      const fit = (window.innerHeight - top - 16) / group - 12;
-      size = Math.max(90, Math.min(150, fit));
-    }
-    board.style.maxWidth = `${cols * size}px`;
-    const picked = myClaim() ? mySelection : (claim ? claim.selected : []);
-    // Rebuild the cards only when something on them changed, so a poll
-    // landing mid-click doesn't swallow the click.
-    const key = JSON.stringify([slots, marks, picked, myClaim() && !busy, state.dims, narrow]);
-    if (key !== board.dataset.key) board.innerHTML = slots.map(c => {
-      if (c === null) return '<div class="set-card empty"></div>';
-      const cls = ['set-card'];
-      if (picked.includes(c)) cls.push(myClaim() ? 'picked-mine' : 'picked-other');
-      if (marks[c]) cls.push(marks[c]);
-      if (myClaim() && !busy) cls.push('clickable');
-      return `<button class="${cls.join(' ')}" data-card="${c}" ` +
-             `title="${SetCards.describe(c, state.dims)}">${SetCards.svg(c, state.dims)}</button>`;
-    }).join('');
-    board.dataset.key = key;
+    drawBoard(slots, marks, myClaim() ? mySelection : (claim ? claim.selected : []));
     const over = state.status === 'complete' && !anim;
-    board.hidden = over;
+    $('board').hidden = over;
 
     // Controls
     const settling = now() < state.settle_until;
@@ -276,6 +264,130 @@
                    <span class="muted">(${p.sets} set${p.sets === 1 ? '' : 's'}, ${p.misses} miss${p.misses === 1 ? '' : 'es'})</span></li>`).join('');
     }
     tick();
+  }
+
+  // ── The board ─────────────────────────────────────────────────────────────
+  // Each card keeps its own element for as long as it's on the table, so a
+  // card that stays put is never redrawn, one that moves can slide, and a
+  // poll landing mid-click doesn't swallow the click.
+
+  const cardEls = new Map();  // card -> its element
+  let boardDrawn = false;     // cards added after the first drawing are new
+  let resized = false;        // the window changed, so don't animate the result
+
+  // Cards come in groups (state.group: 2 for 27 cards, 3 for 81, 4 for 243).
+  // On a wide screen there's a row per card of a group, filled a column at a
+  // time, so extra cards make a new column on the right; a phone gets rows of
+  // a group each, filled across, so extra cards make a new row. Either way
+  // the last cards are the ones that move into empty spaces.
+  //
+  // On a wide screen the left edge and the card size allow for one column
+  // more than the starting deal, so that adding or losing it moves nothing.
+  // Only with more columns than fit does everything shift or shrink.
+  function layOut(board, count) {
+    const group = state.group;
+    const style = board.style;
+    if (window.innerWidth < 720) {
+      style.gridTemplateColumns = `repeat(${group}, 1fr)`;
+      style.gridTemplateRows = '';
+      style.gridAutoFlow = 'row';
+      style.maxWidth = `${group * 150}px`;
+      style.margin = '0 auto';
+      return;
+    }
+    const GAP = 12;
+    const width = board.parentElement.clientWidth;
+    const base = Math.ceil(state.start_cards / group);
+    const cols = Math.max(base, Math.ceil(count / group));
+    const top = board.getBoundingClientRect().top + window.scrollY;
+    const fitHeight = (window.innerHeight - top - 16 + GAP) / group - GAP;
+    const fitWidth = (width + GAP) / Math.max(base + 1, cols) - GAP;
+    const size = Math.floor(Math.min(140, Math.max(80, fitHeight), fitWidth));
+    const span = n => n * (size + GAP) - GAP;
+    const left = Math.max(0, Math.min((width - span(base)) / 2,
+                                      width - span(Math.max(base + 1, cols))));
+    style.gridTemplateColumns = `repeat(${cols}, ${size}px)`;
+    style.gridTemplateRows = `repeat(${group}, ${size}px)`;
+    style.gridAutoFlow = 'column';
+    style.maxWidth = '';
+    style.margin = `0 0 0 ${Math.floor(left)}px`;
+  }
+
+  // Where a card sits in the page, ignoring any animation under way
+  function place(board, el) {
+    return { x: board.offsetLeft + el.offsetLeft, y: board.offsetTop + el.offsetTop, w: el.offsetWidth };
+  }
+
+  function slide(el, from, to) {
+    const dx = from.x - to.x, dy = from.y - to.y;
+    if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && Math.abs(from.w - to.w) <= 1) return;
+    el.animate([
+      { transform: `translate(${dx}px, ${dy}px) scale(${from.w / to.w})`, transformOrigin: '0 0' },
+      { transform: 'none', transformOrigin: '0 0' },
+    ], { duration: MOVE * 1000, easing: 'ease-in-out' });
+  }
+
+  // A ring around a card that fades by itself: 'new', or 'moved'
+  function addRing(el, kind) {
+    el.querySelector('.ring')?.remove();
+    el.insertAdjacentHTML('beforeend', `<span class="ring ${kind}"></span>`);
+  }
+
+  function drawBoard(slots, marks, picked) {
+    const board = $('board');
+    const before = new Map();
+    if (boardDrawn && !resized && !board.hidden) {
+      for (const [c, el] of cardEls) before.set(c, place(board, el));
+    }
+
+    for (const [c, el] of cardEls) {
+      if (!slots.includes(c)) { el.remove(); cardEls.delete(c); }
+    }
+    board.querySelectorAll('.empty').forEach(el => el.remove());
+    layOut(board, slots.length);
+
+    let next = board.firstElementChild;
+    for (const c of slots) {
+      let el = cardEls.get(c);
+      if (c === null) {
+        el = document.createElement('div');
+        el.className = 'set-card empty';
+      } else if (!el) {
+        el = document.createElement('button');
+        el.dataset.card = c;
+        el.title = SetCards.describe(c, state.dims);
+        el.innerHTML = SetCards.svg(c, state.dims);
+        cardEls.set(c, el);
+        if (boardDrawn) {
+          addRing(el, 'new');
+          if (!reducedMotion.matches) {
+            el.animate([
+              { transform: 'perspective(600px) rotateY(90deg)' },
+              { transform: 'perspective(600px) rotateY(0deg)' },
+            ], { duration: DEAL * 1000, easing: 'ease-out' });
+          }
+        }
+      }
+      // Only elements out of order are touched: the moved and the new ones
+      if (el === next) next = next.nextElementSibling;
+      else board.insertBefore(el, next);
+      if (c === null) continue;
+      const cls = ['set-card'];
+      if (picked.includes(c)) cls.push(myClaim() ? 'picked-mine' : 'picked-other');
+      if (marks[c]) cls.push(marks[c]);
+      if (myClaim() && !busy) cls.push('clickable');
+      el.className = cls.join(' ');
+    }
+
+    for (const [c, from] of before) {
+      const el = cardEls.get(c);
+      if (!el) continue;
+      if (!reducedMotion.matches) slide(el, from, place(board, el));
+      else if (anim && anim.phase === 'move' && el.classList.contains('moving') &&
+               !el.querySelector('.ring.moved')) addRing(el, 'moved');
+    }
+    boardDrawn = true;
+    resized = false;
   }
 
   // Countdown bar for the current claim
@@ -347,7 +459,7 @@
       callSet();
     }
   });
-  window.addEventListener('resize', render);
+  window.addEventListener('resize', () => { resized = true; render(); });
 
   // ── Updates from the server ───────────────────────────────────────────────
 

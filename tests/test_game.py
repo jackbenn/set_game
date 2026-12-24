@@ -10,7 +10,7 @@ from main import find_set, is_set, third_card
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "test.db"))
-    monkeypatch.setattr(main, "SETTLE_SECONDS", 0)
+    monkeypatch.setattr(main, "settle_seconds", lambda moved, dealt: 0)
     main.games.clear()
     main.init_db()
     return TestClient(main.app)
@@ -169,7 +169,7 @@ def test_auto_deal_waits_for_a_found_set_to_be_shown(client):
 
 def test_auto_deal_timer_needs_no_request(client, monkeypatch):
     """The deal comes on its own after a set, pushed over the WebSocket."""
-    monkeypatch.setattr(main, "SETTLE_SECONDS", 0.2)
+    monkeypatch.setattr(main, "settle_seconds", lambda moved, dealt: 0.2)
     with client:
         code = start_game(client, auto_deal=True)
         board = rig_no_set(code, 5)
@@ -213,7 +213,7 @@ def test_misses_counted_without_penalty(client):
 
 
 def test_no_claim_until_new_cards_are_shown(client, monkeypatch):
-    monkeypatch.setattr(main, "SETTLE_SECONDS", 60)
+    monkeypatch.setattr(main, "settle_seconds", lambda moved, dealt: 60)
     code = start_game(client)
     board = client.get(f"/set/api/game/{code}/state").json()["board"]
     found = find_set(board, 5)
@@ -252,3 +252,17 @@ def test_collect_with_a_short_deck():
     game = make_game(list(range(18)), [100])
     main.collect(game, [0, 5, 10])
     assert game["board"] == [100, 1, 2, 3, 4, 16, 6, 7, 8, 9, 17, 11, 12, 13, 14, 15]
+
+
+@pytest.mark.parametrize("board, found, deck, extra", [
+    (18, [2, 7, 11], [100, 101, 102], main.DEAL_SECONDS),       # replaced in place
+    (21, [3, 9, 19], [100], main.MOVE_SECONDS),                 # cards move
+    (21, [18, 19, 20], [100], 0),                               # taken from the end
+    (18, [0, 5, 10], [100], main.MOVE_SECONDS + main.DEAL_SECONDS),
+])
+def test_settling_takes_as_long_as_the_animation(board, found, deck, extra):
+    game = make_game(list(range(board)), list(deck))
+    before = main.time.time()
+    main.collect(game, found)
+    assert game["settle_until"] - before == pytest.approx(
+        main.SHOW_SECONDS + main.CLEAR_SECONDS + extra, abs=0.05)
