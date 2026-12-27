@@ -11,11 +11,18 @@ Live at <https://bennetto.com/set/>.
 
 ### Setup
 
-Python 3.9 or later; the deployed image runs 3.11.
+Python 3.9 or later; the deployed image runs 3.11, which `.python-version`
+pins. With [uv](https://docs.astral.sh/uv/):
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
+uv venv && uv pip install -r requirements-dev.txt
+```
+
+Without uv, name a Python 3.11 (`python3.11`) in place of `python3` if yours
+is another version:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
 
 ### Run
@@ -31,8 +38,11 @@ game in a second browser window and join with the code.
 ### Test
 
 ```bash
-.venv/bin/pytest
+.venv/bin/python -m pytest
 ```
+
+Through `python -m`, so the repo root is on the path and the tests can import
+`main`.
 
 ### Not in this repo
 
